@@ -73,10 +73,16 @@ capture() {
   test -s "$OUT/$name.png"
 }
 
+snapshot_ui() {
+  qa_adb shell uiautomator dump "${remote_prefix}-window.xml" >/dev/null || return 1
+  qa_adb pull "${remote_prefix}-window.xml" "$OUT/ui.xml" >/dev/null
+}
+
 find_button_center() {
   local label="$1"
-  qa_adb shell uiautomator dump "${remote_prefix}-window.xml" >/dev/null || return 1
-  qa_adb pull "${remote_prefix}-window.xml" "$OUT/ui.xml" >/dev/null || return 1
+  if [[ "${2:-}" != snapshot ]]; then
+    snapshot_ui || return 1
+  fi
   python3 - "$OUT/ui.xml" "$label" <<'PY'
 import sys, re, xml.etree.ElementTree as ET
 root = ET.parse(sys.argv[1]).getroot()
@@ -207,15 +213,32 @@ sleep 3
 assert_alive
 capture gameplay
 
-# Let the actual 45s Classic gameplay finish. If the player lost, decline
-# the optional test ad and capture the genuine score/results screen.
-sleep 48
-assert_alive
-if read -r x y < <(find_button_center 'NÃO, ENCERRAR PARTIDA' 2>/dev/null); then
-  qa_adb shell input tap "$x" "$y"
-  sleep 2
+# Timers stop in optional offers. Advance the real game without playing ads.
+# Capture and query one UI snapshot per iteration so labels use the same frame.
+round_deadline=$((SECONDS + 125))
+reached_results=false
+while (( SECONDS < round_deadline )); do
+  if snapshot_ui; then
+    if find_button_center 'JOGAR DE NOVO' snapshot >/dev/null 2>&1; then
+      reached_results=true
+      break
+    elif read -r x y < <(find_button_center 'CONTINUAR SEM ANÚNCIO' snapshot 2>/dev/null); then
+      capture stage-bonus
+      qa_adb shell input tap "$x" "$y"
+      echo 'STAGE_OFFER_SKIPPED'
+    elif read -r x y < <(find_button_center 'NÃO, ENCERRAR PARTIDA' snapshot 2>/dev/null); then
+      qa_adb shell input tap "$x" "$y"
+      echo 'REVIVE_OFFER_DECLINED'
+    fi
+  fi
+  assert_alive
+  sleep 3
+done
+if [[ "$reached_results" != true ]]; then
+  capture round-timeout
+  echo 'FAIL: the Classic round did not reach its result before the timeout' >&2
+  exit 1
 fi
-read -r x y < <(find_button_center 'JOGAR DE NOVO')
 assert_alive
 capture results
 qa_adb logcat -d -T "$log_since" -s AndroidRuntime:E > "$OUT/crash-log.txt" || true
