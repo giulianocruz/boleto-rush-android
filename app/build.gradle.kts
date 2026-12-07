@@ -21,6 +21,12 @@ val keyPassword = providers.environmentVariable("BOLETO_UPLOAD_KEY_PASSWORD").or
 val signingConfigured = listOf(keystorePath, keystorePassword, signingAlias, keyPassword)
     .all { !it.isNullOrBlank() }
 
+val candidateVersionCode = 53
+// Only for a side-by-side test APK when CI's ephemeral debug key changes.
+// Release and the ordinary .qa variant stay unchanged.
+val sideBySideQa = providers.environmentVariable("BOLETO_SIDE_BY_SIDE_QA").orNull == "1"
+val debugPackageSuffix = if (sideBySideQa) ".qa.v${candidateVersionCode}" else ".qa"
+
 android {
     namespace = "br.com.proximaera.boletorush"
     compileSdk = 36
@@ -28,7 +34,7 @@ android {
         applicationId = "br.com.proximaera.boletorush"
         minSdk = 26
         targetSdk = 36
-        versionCode = 53
+        versionCode = candidateVersionCode
         versionName = "2.3.16"
         resValue("string", "admob_app_id", admobAppId)
         resValue("string", "admob_rewarded_unit_id", rewardedUnitId)
@@ -48,7 +54,7 @@ android {
             // Install QA alongside the Play-signed app without replacing player data.
             // Never use a real AdMob account in debug, even when release secrets
             // happen to be supplied to the same Gradle invocation.
-            applicationIdSuffix = ".qa"
+            applicationIdSuffix = debugPackageSuffix
             versionNameSuffix = "-qa.debug"
             resValue("string", "admob_app_id", "ca-app-pub-3940256099942544~3347511713")
             resValue("string", "admob_rewarded_unit_id", "ca-app-pub-3940256099942544/5224354917")
@@ -76,12 +82,16 @@ tasks.register("verifyPlayIdentity") {
     doLast {
         val releaseId = android.defaultConfig.applicationId.orEmpty() +
             android.buildTypes.getByName("release").applicationIdSuffix.orEmpty()
+        val qaId = android.defaultConfig.applicationId.orEmpty() +
+            android.buildTypes.getByName("debug").applicationIdSuffix.orEmpty()
+        val expectedQaId = if (sideBySideQa) "br.com.proximaera.boletorush.qa.v${candidateVersionCode}"
+            else "br.com.proximaera.boletorush.qa"
         val baseName = android.defaultConfig.versionName.orEmpty()
         val releaseName = baseName +
             android.buildTypes.getByName("release").versionNameSuffix.orEmpty()
         val qaName = baseName +
             android.buildTypes.getByName("debug").versionNameSuffix.orEmpty()
-        if (releaseId != "br.com.proximaera.boletorush" ||
+        if (releaseId != "br.com.proximaera.boletorush" || qaId != expectedQaId ||
             releaseName.isBlank() ||
             releaseName.contains("-qa", ignoreCase = true) ||
             releaseName.contains("debug", ignoreCase = true) ||
@@ -91,7 +101,7 @@ tasks.register("verifyPlayIdentity") {
                 "and a clean versionName; debug must retain the -qa.debug suffix."
             )
         }
-        println("Play identity verified: $releaseId / $releaseName; QA version: $qaName")
+        println("Play identity verified: $releaseId / $releaseName; QA: $qaId / $qaName")
     }
 }
 

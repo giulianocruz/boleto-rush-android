@@ -84,6 +84,36 @@ jobs:
           adb -s emulator-5554 shell input keyevent 82
           BOLETO_TEST_SERIAL=emulator-5554 timeout 300 bash scripts/smoke_android.sh
 
+          # The previous candidate may already be installed with a different
+          # runner-generated key. Verify installation into an isolated package.
+          export BOLETO_SIDE_BY_SIDE_QA=1
+          bash ./gradlew :app:verifyPlayIdentity :app:assembleDebug --no-daemon --max-workers=2 --console=plain
+          preview_id=br.com.proximaera.boletorush.qa.v53
+          preview_apk=BoletoRush-2.3.16-qa-lado-a-lado.apk
+          sdk_tools="$ANDROID_HOME/build-tools/36.0.0"
+          mkdir -p qa-side-by-side
+          cp app/build/outputs/apk/debug/app-debug.apk "qa-side-by-side/$preview_apk"
+          "$sdk_tools/aapt" dump badging "qa-side-by-side/$preview_apk" >qa-side-by-side/apk-info.txt
+          grep -F "package: name='$preview_id' versionCode='53' versionName='2.3.16-qa.debug'" qa-side-by-side/apk-info.txt
+          "$sdk_tools/apksigner" verify --verbose --print-certs "qa-side-by-side/$preview_apk" >qa-side-by-side/signature.txt
+          grep -F 'CN=Android Debug' qa-side-by-side/signature.txt
+          (cd qa-side-by-side && sha256sum "$preview_apk" >SHA256SUMS)
+          adb -s emulator-5554 install "qa-side-by-side/$preview_apk"
+          adb -s emulator-5554 shell pm path br.com.proximaera.boletorush.qa | grep -q '^package:'
+          adb -s emulator-5554 shell pm path "$preview_id" | grep -q '^package:'
+          adb -s emulator-5554 shell am start -W -n "$preview_id/br.com.proximaera.boletorush.MainActivity"
+          sleep 5
+          adb -s emulator-5554 shell pidof "$preview_id" | grep -Eq '^[0-9]+'
+          echo 'QA_SIDE_BY_SIDE_INSTALL_AND_LAUNCH_PASSED'
+
+      - name: Retain side-by-side APK for the physical device (QA only)
+        uses: actions/upload-artifact@v4
+        with:
+          name: BoletoRush-2.3.16-QA-LADO-A-LADO
+          path: qa-side-by-side/
+          retention-days: 7
+          if-no-files-found: error
+
       - name: Preserve QA logs and screenshots
         if: always()
         uses: actions/upload-artifact@v4
