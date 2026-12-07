@@ -1,7 +1,7 @@
 name: Boleto Rush RPG — Android QA
 on:
   push:
-    branches: [feature/boleto-rpg-feira-save]
+    branches: [feature/boleto-rpg-feira-tempo-real]
     paths:
       - 'app/**'
       - 'docs/BOLETO_RUSH_RPG.md'
@@ -48,7 +48,7 @@ jobs:
           path: qa/
           if-no-files-found: error
           retention-days: 7
-      - name: Verify Feira save across Android force-stop
+      - name: Verify Feira save and timed runner on Android
         shell: bash
         run: |
           set -euo pipefail
@@ -164,10 +164,31 @@ jobs:
           find("RECOMEÇAR PRÉVIA", True)
           find("Primeiras moedas")
           find("R$ 7,00")
+          def checkpoint():
+              return adb("shell", "run-as", p, "cat", "files/rpg_feira_v1.save").decode().strip()
+          start = checkpoint()
+          find("TESTAR CORRIDA EM TEMPO REAL", True)
+          adb("shell", "input", "keyevent", "3")
+          time.sleep(5)
+          assert checkpoint() == start, "runner advanced while app was in background"
+          print("Background held the first gate", flush=True)
+          launch()
+          shot("04-corrida-tempo-real")
+          until = time.monotonic() + 22
+          while checkpoint() == start and time.monotonic() < until:
+              time.sleep(.25)
+          assert checkpoint() == "1|0|700|0|0|1", checkpoint()
+          print("Runner automatically settled center lane after returning", flush=True)
+          adb("shell", "am", "force-stop", p)
+          launch()
+          find("PRÉVIA RPG", True)
+          find("Troco do pastel")
+          find("R$ 7,10")
+          shot("05-persistencia-corrida")
           PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Boleto-Rush-RPG-Feira-Save-Smoke
+          name: Boleto-Rush-RPG-Feira-Runner-Smoke
           path: smoke-output/
           retention-days: 7
