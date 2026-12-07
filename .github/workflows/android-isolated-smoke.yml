@@ -16,6 +16,11 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Provision Android command-line tools
+        uses: android-actions/setup-android@v4.0.4
+        with:
+          packages: platform-tools
+
       - name: Build and test the debug APK
         shell: bash
         run: |
