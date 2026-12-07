@@ -1,7 +1,7 @@
 name: Boleto Rush RPG — Android QA
 on:
   push:
-    branches: [qa/boleto-rpg-feira-smoke]
+    branches: [qa/boleto-rpg-feira-recreation]
     paths:
       - 'app/**'
       - 'docs/BOLETO_RUSH_RPG.md'
@@ -102,6 +102,9 @@ jobs:
                       return
                   adb("shell", "input", "swipe", "520", "1450", "520", "750", "280")
               raise AssertionError(label)
+          def launch_stamp():
+              prefs = ET.fromstring(adb("shell", "run-as", p, "cat", "shared_prefs/boleto_rush.xml"))
+              return prefs.find("./long[@name='last_launch_attempt_at']").get("value")
           def shot(name):
               with open("smoke-output/" + name + ".png", "wb") as fp: fp.write(adb("exec-out", "screencap", "-p"))
           adb("shell", "wm", "size", "1080x1920")
@@ -117,6 +120,17 @@ jobs:
           adb("shell", "input", "keyevent", "3")
           launch()
           find("Troco do pastel")
+          previous_stamp = launch_stamp()
+          adb("shell", "wm", "density", "330")
+          until = time.monotonic() + 35
+          while launch_stamp() == previous_stamp:
+              if time.monotonic() >= until:
+                  raise AssertionError("Android did not recreate MainActivity")
+              time.sleep(1)
+          print("Android recreated MainActivity; checking restore", flush=True)
+          find("Troco do pastel")
+          find("R$ 7,25")
+          shot("01b-apos-recriacao")
           find("Esquerda •", True)
           find("Corredor das barracas")
           find("Centro •", True)
