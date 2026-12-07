@@ -121,19 +121,29 @@ fi
 assert_alive
 capture menu
 
-# The new permanent progression store must be available without an account.
-read -r x y < <(find_button_center 'LOJA DE MELHORIAS')
+# Since 2.3, the front door to permanent progression is Cofre, not Loja.
+# Compose does not expose buttons clipped below the current scroll position.
+find_down() {
+  local label="$1" attempt center
+  for attempt in {1..8}; do
+    if center="$(find_button_center "$label" 2>/dev/null)"; then
+      printf '%s\n' "$center"
+      return
+    fi
+    qa_adb shell input swipe 540 1550 540 570 470 || return 1
+    sleep 1
+  done
+  echo "UI BUTTON NOT FOUND AFTER SCROLLING: $label" >&2
+  return 1
+}
+read -r x y < <(find_button_center 'COFRE •')
 qa_adb shell input tap "$x" "$y"
 sleep 2
 find_button_center 'COFRE DA CARTEIRA' >/dev/null
-find_button_center 'ÍMÃ MAGNÉTICO' >/dev/null
-find_button_center 'MELHORAR ÍMÃ' >/dev/null
+find_down 'ÍMÃ MAGNÉTICO' >/dev/null
+find_down 'MELHORAR ÍMÃ' >/dev/null
 capture store
-if ! find_button_center 'VOLTAR AO MENU' >/dev/null 2>&1; then
-  qa_adb shell input swipe 540 1450 540 580 550
-  sleep 1
-fi
-read -r x y < <(find_button_center 'VOLTAR AO MENU')
+read -r x y < <(find_down 'VOLTAR AO MENU')
 qa_adb shell input tap "$x" "$y"
 sleep 1
 
