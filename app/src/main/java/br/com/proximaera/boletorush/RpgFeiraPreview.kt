@@ -27,7 +27,7 @@ private val Turquoise = Color(0xFF09695F)
 private val CoralStamp = Color(0xFF9B322C)
 
 @Composable
-internal fun RpgFeiraPreview(onExit: () -> Unit) {
+internal fun RpgFeiraPreview(foreground: Boolean, onExit: () -> Unit) {
     val context = LocalContext.current
     val storage = remember(context.applicationContext) { RpgFeiraStorage(context.filesDir) }
     val scope = rememberCoroutineScope()
@@ -35,6 +35,7 @@ internal fun RpgFeiraPreview(onExit: () -> Unit) {
     var error by remember(storage) { mutableStateOf<String?>(null) }
     var writing by remember { mutableStateOf(false) }
     var lastEffect by remember { mutableStateOf("") }
+    var realTime by remember { mutableStateOf(false) }
     LaunchedEffect(storage) {
         try {
             record = withContext(Dispatchers.IO) { storage.read() }
@@ -85,6 +86,13 @@ internal fun RpgFeiraPreview(onExit: () -> Unit) {
                 Text(GameRpgMonth.cash(runningBalance), color = Ink, fontSize = 30.sp, fontWeight = FontWeight.Black)
                 Text(encounter.title, color = Ink, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 if (lastEffect.isNotBlank()) Text(lastEffect, color = Ink)
+                RpgAction(if (realTime) "VOLTAR À ESCOLHA SEM TEMPO" else "TESTAR CORRIDA EM TEMPO REAL", !writing) { realTime = !realTime }
+                if (realTime) {
+                    RpgFeiraRunner(current, encounter, foreground, writing) { lane ->
+                        val label = listOf("Esquerda", "Centro", "Direita")[lane]
+                        change(current, current.choose(lane), "$label: ${GameRpgMonth.cash(encounter.centsByLane[lane])}")
+                    }
+                } else {
                 Text("Escolha uma faixa", color = Ink)
                 encounter.centsByLane.forEachIndexed { lane, cents ->
                     val label = listOf("Esquerda", "Centro", "Direita")[lane]
@@ -95,6 +103,7 @@ internal fun RpgFeiraPreview(onExit: () -> Unit) {
                         enabled = !writing,
                         onClick = { change(current, current.choose(lane), "$label: $effect") }
                     ) { Text("$label • $effect") }
+                }
                 }
             } else {
                 Text("FECHAMENTO", color = Ink, fontSize = 32.sp, fontWeight = FontWeight.Black)
