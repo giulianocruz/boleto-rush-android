@@ -33,6 +33,28 @@ jobs:
           bash -n scripts/smoke_android.sh
           bash ./gradlew :app:verifyPlayIdentity :app:testDebugUnitTest :app:assembleDebug --no-daemon --max-workers=2 --console=plain
 
+      - name: Verify exact debug APK for physical QA
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk_file=BoletoRush-2.3.15-qa.debug.apk
+          build_tools="$ANDROID_HOME/build-tools/36.0.0"
+          mkdir -p qa-package
+          cp app/build/outputs/apk/debug/app-debug.apk "qa-package/$apk_file"
+          "$build_tools/aapt" dump badging "qa-package/$apk_file" >qa-package/apk-info.txt
+          grep -F "package: name='br.com.proximaera.boletorush.qa' versionCode='52' versionName='2.3.15-qa.debug'" qa-package/apk-info.txt
+          "$build_tools/apksigner" verify --verbose --print-certs "qa-package/$apk_file" >qa-package/signature.txt
+          grep -F 'CN=Android Debug' qa-package/signature.txt
+          (cd qa-package && sha256sum "$apk_file" >SHA256SUMS && cat SHA256SUMS)
+
+      - name: Retain installable debug APK for physical QA (not a release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: BoletoRush-2.3.15-QA-APK
+          path: qa-package/
+          retention-days: 7
+          if-no-files-found: error
+
       - name: Launch isolated Android and run the app smoke test
         shell: bash
         run: |
