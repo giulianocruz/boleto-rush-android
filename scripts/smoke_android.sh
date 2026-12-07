@@ -83,12 +83,14 @@ find_button_center() {
   if [[ "${2:-}" != snapshot ]]; then
     snapshot_ui || return 1
   fi
-  python3 - "$OUT/ui.xml" "$label" <<'PY'
+  python3 - "$OUT/ui.xml" "$label" "${3:-contains}" <<'PY'
 import sys, re, xml.etree.ElementTree as ET
 root = ET.parse(sys.argv[1]).getroot()
 label = sys.argv[2]
+exact = sys.argv[3] == "exact"
 for node in root.iter('node'):
-    if label in (node.get("text", "") or "") or label in (node.get("content-desc", "") or ""):
+    values = (node.get("text", "") or "", node.get("content-desc", "") or "")
+    if any(label == value if exact else label in value for value in values):
         bounds = node.get("bounds", "")
         match = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", bounds)
         if match:
@@ -132,7 +134,7 @@ capture menu
 find_down() {
   local label="$1" attempt center
   for attempt in {1..8}; do
-    if center="$(find_button_center "$label" 2>/dev/null)"; then
+    if center="$(find_button_center "$label" "" "${2:-contains}" 2>/dev/null)"; then
       printf '%s\n' "$center"
       return
     fi
@@ -241,9 +243,99 @@ if [[ "$reached_results" != true ]]; then
 fi
 assert_alive
 capture results
+
+# Start a Marathon from the actual result screen. Do not reset app data,
+# modify gameplay, force-stop, or finish the debug run by watching an ad.
+read -r x y < <(find_down 'MENU' exact)
+qa_adb shell input tap "$x" "$y"
+sleep 1
+read -r x y < <(find_button_center 'MODO: CLÁSSICO')
+qa_adb shell input tap "$x" "$y"
+sleep 1
+find_button_center 'MODO: MARATONA  (90s)' >/dev/null
+capture marathon-menu
+read -r x y < <(find_button_center 'JOGAR AGORA')
+qa_adb shell input tap "$x" "$y"
+sleep 2
+
+hud_seconds() {
+  python3 - "$OUT/ui.xml" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+root = ET.parse(sys.argv[1]).getroot()
+values = {int(m[1]) for n in root.iter("node")
+          if (m := re.fullmatch(r"([0-9]+)s", n.get("text", "")))}
+if len(values) != 1:
+    raise SystemExit(f"Cannot identify exactly one countdown in HUD: {sorted(values)}")
+print(values.pop())
+PY
+}
+
+read -r x y < <(find_button_center 'PAUSAR')
+qa_adb shell input tap "$x" "$y"
+sleep 1
+find_button_center 'CONTINUAR' "" exact >/dev/null
+paused_before="$(hud_seconds)"
+if (( paused_before < 70 || paused_before > 90 )); then
+  echo "FAIL: selected Marathon but paused countdown was ${paused_before}s" >&2
+  exit 1
+fi
+capture marathon-paused
+sleep 5
+read -r x y < <(find_button_center 'CONTINUAR' "" exact)
+paused_after="$(hud_seconds)"
+if (( paused_after != paused_before )); then
+  echo "FAIL: countdown advanced while manually paused: $paused_before -> $paused_after" >&2
+  exit 1
+fi
+echo "MARATHON_MANUAL_PAUSE_STABLE=${paused_before}s"
+qa_adb shell input tap "$x" "$y"
+sleep 4
+find_button_center 'PAUSAR' >/dev/null
+running_before_home="$(hud_seconds)"
+if (( running_before_home >= paused_after )); then
+  echo "FAIL: countdown did not advance after resuming: $paused_after -> $running_before_home" >&2
+  exit 1
+fi
+echo "MARATHON_MANUAL_RESUME=${paused_after}s->${running_before_home}s"
+
+# Move the actual Android activity to background and then re-open the
+# same task. Returning should require explicit resume, not silently play.
+qa_adb shell input keyevent KEYCODE_HOME
+sleep 6
+snapshot_ui
+if grep -qF "package=\"$PACKAGE\"" "$OUT/ui.xml"; then
+  echo "FAIL: app still foreground after Android Home" >&2
+  exit 1
+fi
+qa_adb shell am start -W -f 0x10020000 -n "$ACTIVITY"
+sleep 2
+read -r x y < <(find_button_center 'CONTINUAR' "" exact)
+background_return="$(hud_seconds)"
+background_delta=$((running_before_home - background_return))
+# Capture-to-Home UI latency may contribute a few seconds; the six-second
+# background wait itself must not advance the round.
+if (( background_delta < 0 || background_delta > 3 )); then
+  echo "FAIL: background countdown changed beyond capture tolerance: $running_before_home -> $background_return" >&2
+  exit 1
+fi
+capture marathon-background-return-paused
+echo "MARATHON_BACKGROUND_RETURN_PAUSED=${background_return}s"
+
+qa_adb shell input tap "$x" "$y"
+sleep 4
+find_button_center 'PAUSAR' >/dev/null
+resumed_after_home="$(hud_seconds)"
+if (( resumed_after_home >= background_return )); then
+  echo "FAIL: countdown did not advance after explicit foreground resume" >&2
+  exit 1
+fi
+capture marathon-resumed
+echo "MARATHON_BACKGROUND_RESUME=${background_return}s->${resumed_after_home}s"
+assert_alive
+
 qa_adb logcat -d -T "$log_since" -s AndroidRuntime:E > "$OUT/crash-log.txt" || true
 if grep -qF "Process: $PACKAGE, PID:" "$OUT/crash-log.txt"; then
   cat "$OUT/crash-log.txt"
   exit 1
 fi
-echo "SMOKE PASSED: menu, device diagnostics, tutorial 3/3, full round, final result, no AndroidRuntime crashes — APK=$APK"
+echo "SMOKE PASSED: menu, diagnostics, tutorial 3/3, Classic full round and results, Marathon manual and background pause/resume, no AndroidRuntime crashes — APK=$APK"
