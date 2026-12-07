@@ -1676,7 +1676,7 @@ private fun BoletoRush(foreground: Boolean, ads: RewardedReviveAds?, recoveryMod
         }
 
         if (screen == Screen.RPG_PREVIEW) {
-            RpgFeiraPreview { screen = Screen.MENU }
+            RpgFeiraPreview(foreground) { screen = Screen.MENU }
         }
 
         if (screen == Screen.STORE) {
