@@ -25,7 +25,12 @@ val candidateVersionCode = 53
 // Only for a side-by-side test APK when CI's ephemeral debug key changes.
 // Release and the ordinary .qa variant stay unchanged.
 val sideBySideQa = providers.environmentVariable("BOLETO_SIDE_BY_SIDE_QA").orNull == "1"
-val debugPackageSuffix = if (sideBySideQa) ".qa.v${candidateVersionCode}" else ".qa"
+val rpgQa = providers.environmentVariable("BOLETO_RPG_QA").orNull == "1"
+val debugPackageSuffix = when {
+    rpgQa -> ".qa.rpg"
+    sideBySideQa -> ".qa.v${candidateVersionCode}"
+    else -> ".qa"
+}
 
 android {
     namespace = "br.com.proximaera.boletorush"
@@ -84,8 +89,11 @@ tasks.register("verifyPlayIdentity") {
             android.buildTypes.getByName("release").applicationIdSuffix.orEmpty()
         val qaId = android.defaultConfig.applicationId.orEmpty() +
             android.buildTypes.getByName("debug").applicationIdSuffix.orEmpty()
-        val expectedQaId = if (sideBySideQa) "br.com.proximaera.boletorush.qa.v${candidateVersionCode}"
-            else "br.com.proximaera.boletorush.qa"
+        val expectedQaId = when {
+            rpgQa -> "br.com.proximaera.boletorush.qa.rpg"
+            sideBySideQa -> "br.com.proximaera.boletorush.qa.v${candidateVersionCode}"
+            else -> "br.com.proximaera.boletorush.qa"
+        }
         val baseName = android.defaultConfig.versionName.orEmpty()
         val releaseName = baseName +
             android.buildTypes.getByName("release").versionNameSuffix.orEmpty()

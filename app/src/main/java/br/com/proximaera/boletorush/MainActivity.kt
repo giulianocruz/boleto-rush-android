@@ -66,7 +66,7 @@ private val Teal = Color(0xFF25E2D1)
 private val Gold = Color(0xFFFFD166)
 private val Coral = Color(0xFFFF657C)
 private val Muted = Color(0xFFA7BBCF)
-private enum class Screen { MENU, STORE, ALBUM, HOW, TUTORIAL, PLAY, PAUSE, REVIVE, END }
+private enum class Screen { MENU, STORE, ALBUM, HOW, TUTORIAL, PLAY, PAUSE, REVIVE, END, RPG_PREVIEW }
 private enum class Mode(val title: String, val duration: Float) {
     CLASSIC("CLÁSSICO",45f), MARATHON("MARATONA",90f)
 }
@@ -619,7 +619,7 @@ private fun BoletoRush(foreground: Boolean, ads: RewardedReviveAds?, recoveryMod
             Screen.ALBUM -> Screen.MENU
             Screen.TUTORIAL -> Screen.MENU
             Screen.REVIVE -> Screen.REVIVE
-            Screen.END -> Screen.MENU
+            Screen.END, Screen.RPG_PREVIEW -> Screen.MENU
             Screen.MENU -> Screen.MENU
         }
     }
@@ -1627,6 +1627,13 @@ private fun BoletoRush(foreground: Boolean, ads: RewardedReviveAds?, recoveryMod
                 Spacer(Modifier.height(9.dp))
                 GameButton("JOGAR AGORA"){startOrTutorial()}
                 Spacer(Modifier.height(9.dp))
+
+                if (!recoveryMode &&
+                    context.packageName == "br.com.proximaera.boletorush.qa.rpg" &&
+                    (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+                    GameButton("PRÉVIA RPG • FEIRA NOTURNA", secondary = true) { screen = Screen.RPG_PREVIEW }
+                    Spacer(Modifier.height(9.dp))
+                }
                 GameButton("💎 COFRE • $relicWallet RELÍQUIAS",secondary=true){screen=Screen.STORE}
                 Spacer(Modifier.height(8.dp))
                 GameButton("📖 ÁLBUM DE RELÍQUIAS",secondary=true){
@@ -1667,6 +1674,11 @@ private fun BoletoRush(foreground: Boolean, ads: RewardedReviveAds?, recoveryMod
                 }
             }
         }
+
+        if (screen == Screen.RPG_PREVIEW) {
+            RpgFeiraPreview { screen = Screen.MENU }
+        }
+
         if (screen == Screen.STORE) {
             Box(Modifier.fillMaxSize().background(Navy.copy(alpha=.97f)))
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
