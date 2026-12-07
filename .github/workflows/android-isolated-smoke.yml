@@ -20,6 +20,8 @@ jobs:
         uses: android-actions/setup-android@v4.0.4
         with:
           packages: platform-tools
+          # v22 silently failed to generate the AVD for this API 35 image.
+          cmdline-tools-version: '14742923'
 
       - name: Build and test the debug APK
         shell: bash
@@ -48,7 +50,10 @@ jobs:
             fi
           fi
           printf 'Emulator acceleration: %s\n' "${accel[*]}"
-          printf 'no\n' | avdmanager create avd --force --name boleto_ci --package "$image" --device pixel
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/boleto-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          printf 'no\n' | avdmanager create avd --force --name boleto_ci --package "$image"
+          emulator -list-avds | grep -x boleto_ci || { echo 'AVD creation failed'; avdmanager list avd; exit 1; }
           emulator @boleto_ci -port 5554 "${accel[@]}" -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect >smoke-output/emulator.log 2>&1 &
           emulator_pid=$!
           trap 'adb -s emulator-5554 emu kill >/dev/null 2>&1 || kill "$emulator_pid" 2>/dev/null || true' EXIT
