@@ -66,7 +66,7 @@ private val Teal = Color(0xFF25E2D1)
 private val Gold = Color(0xFFFFD166)
 private val Coral = Color(0xFFFF657C)
 private val Muted = Color(0xFFA7BBCF)
-private enum class Screen { MENU, STORE, ALBUM, HOW, TUTORIAL, PLAY, PAUSE, CHAPTER_BONUS, REVIVE, END }
+private enum class Screen { MENU, STORE, ALBUM, HOW, TUTORIAL, PLAY, PAUSE, REVIVE, END }
 private enum class Mode(val title: String, val duration: Float) {
     CLASSIC("CLÁSSICO",45f), MARATHON("MARATONA",90f)
 }
@@ -206,26 +206,6 @@ private fun BoletoRush(foreground: Boolean, ads: RewardedReviveAds?, recoveryMod
             .putBoolean("launch_in_progress", false)
             .commit()
     }
-    var showDiagnostics by remember { mutableStateOf(false) }
-    if (showDiagnostics) {
-        val report = remember(showDiagnostics) { DeviceDiagnostics.snapshot(context) }
-        AlertDialog(
-            onDismissRequest = { showDiagnostics = false },
-            title = { Text("DIAGNÓSTICO DO APARELHO") },
-            text = { Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("Os dados ficam neste aparelho. Só serão compartilhados se você escolher.")
-                Spacer(Modifier.height(10.dp))
-                Text(report, fontSize = 12.sp)
-            } },
-            confirmButton = { TextButton(onClick = {
-                runCatching { DeviceDiagnostics.share(context, report) }
-                    .onFailure { Log.w("BoletoRush", "Cannot share device report", it) }
-            }) { Text("COMPARTILHAR") } },
-            dismissButton = { TextButton(onClick = { showDiagnostics = false }) {
-                Text("FECHAR")
-            } }
-        )
-    }
     var lastCrash by remember { mutableStateOf(prefs.getString("last_crash", null)) }
     if (lastCrash != null) {
         val dismissReport = {
@@ -257,6 +237,9 @@ private fun BoletoRush(foreground: Boolean, ads: RewardedReviveAds?, recoveryMod
     var theme by remember { mutableStateOf(
         if (prefs.getInt("theme", 0) == 1) GameTheme.BRASIL_EM_APUROS else GameTheme.BOLETO_RUSH
     ) }
+    var scene by remember {
+        mutableStateOf(GameScenery.fromId(prefs.getString(GameScenery.PreferenceKey, null)))
+    }
     var screen by remember { mutableStateOf(Screen.MENU) }
     // Consent forms must never be initiated from a live run.
     // If a consent update returns after the player has started, it is held
@@ -264,7 +247,7 @@ private fun BoletoRush(foreground: Boolean, ads: RewardedReviveAds?, recoveryMod
     SideEffect {
         (context as? MainActivity)?.setAdConsentMenuSafe(
             GameAdScreenPolicy.canPresentConsent(
-                screen == Screen.MENU, foreground, showDiagnostics || lastCrash != null
+                screen == Screen.MENU, foreground, lastCrash != null
             )
         )
     }
@@ -377,9 +360,9 @@ private fun BoletoRush(foreground: Boolean, ads: RewardedReviveAds?, recoveryMod
     var slowTime by remember { mutableFloatStateOf(0f) }
     var armorTime by remember { mutableFloatStateOf(0f) }
     var armorHits by remember { mutableIntStateOf(0) }
-    var chapterBonusChapter by remember { mutableIntStateOf(-1) }
-    var chapterBonusOfferedMask by remember { mutableIntStateOf(0) }
-    var chapterBonusClaimedMask by remember { mutableIntStateOf(0) }
+
+
+
     var bonusAdError by remember { mutableStateOf("") }
     var roundDoubleClaimed by remember { mutableStateOf(false) }
     var lastStage by remember { mutableIntStateOf(0) }
@@ -408,6 +391,10 @@ private fun BoletoRush(foreground: Boolean, ads: RewardedReviveAds?, recoveryMod
         theme = if (theme == GameTheme.BOLETO_RUSH) GameTheme.BRASIL_EM_APUROS
                 else GameTheme.BOLETO_RUSH
         prefs.edit().putInt("theme", if (theme == GameTheme.BRASIL_EM_APUROS) 1 else 0).apply()
+    }
+    fun switchScenery() {
+        scene = scene.next()
+        prefs.edit().putString(GameScenery.PreferenceKey, scene.id).apply()
     }
     fun begin() {
         score = 0
@@ -484,9 +471,9 @@ private fun BoletoRush(foreground: Boolean, ads: RewardedReviveAds?, recoveryMod
         slowTime = 0f
         armorTime = 0f
         armorHits = 0
-        chapterBonusChapter = -1
-        chapterBonusOfferedMask = 0
-        chapterBonusClaimedMask = 0
+
+
+
         bonusAdError = ""
         roundDoubleClaimed = false
         lastStage = 0
@@ -627,7 +614,6 @@ private fun BoletoRush(foreground: Boolean, ads: RewardedReviveAds?, recoveryMod
         if (screen == Screen.REVIVE) { finish(false) } else screen = when (screen) {
             Screen.PLAY -> Screen.PAUSE
             Screen.PAUSE -> Screen.PLAY
-            Screen.CHAPTER_BONUS -> Screen.PLAY
             Screen.HOW -> Screen.MENU
             Screen.STORE -> Screen.MENU
             Screen.ALBUM -> Screen.MENU
@@ -679,23 +665,13 @@ private fun BoletoRush(foreground: Boolean, ads: RewardedReviveAds?, recoveryMod
             bossNoticeSeconds = (bossNoticeSeconds - dt).coerceAtLeast(0f)
             val currentStage = GamePacing.chapter(elapsed, mode.duration)
             if (currentStage != lastStage) {
-                val finishedChapter = lastStage
                 lastStage = currentStage
                 chapterCoins = 0
                 stageAnnouncementSeconds =
                     if (GameMonthChallenge.adBreakBlocked(elapsed, mode.duration)) 0f else 2.2f
                 tone(ToneGenerator.TONE_PROP_ACK)
-                val bit = 1 shl finishedChapter
-                if (GameChapterBonusOffer.shouldOffer(
-                        finishedChapter, chapterMissionMask,
-                        chapterBonusOfferedMask, ads?.ready == true,
-                        bossStartingSoon = GameMonthChallenge.adBreakBlocked(elapsed,mode.duration))) {
-                    chapterBonusOfferedMask = chapterBonusOfferedMask or bit
-                    chapterBonusChapter = finishedChapter
-                    bonusAdError = ""
-                    screen = Screen.CHAPTER_BONUS
-                    break
-                }
+                // The mission reward remains part of the normal run. Ads are offered
+                // only after losing or settling, not at a chapter transition.
             }
             val newBossWave = GameMonthChallenge.waveIndex(elapsed, mode.duration)
             if (newBossWave >= 0) {
@@ -1019,7 +995,7 @@ private fun BoletoRush(foreground: Boolean, ads: RewardedReviveAds?, recoveryMod
                 if (bossContacts == 0) tone(ToneGenerator.TONE_PROP_ACK)
             }
             if (lives <= 0) {
-                if (!reviveUsed) {
+                if (!reviveUsed && ads?.ready == true) {
                     reviveError = ""
                     screen = Screen.REVIVE
                 } else {
@@ -1069,81 +1045,85 @@ private fun BoletoRush(foreground: Boolean, ads: RewardedReviveAds?, recoveryMod
             }
             val windowColor = if (chapter >= 2) Gold.copy(alpha=.38f)
                               else Teal.copy(alpha=.30f)
-            drawRect(Brush.verticalGradient(skies))
-            for (i in 0..18) {
-                val x = i * w / 18f
-                val bh = (i * 29 % 9) * h * .017f + h * .15f
-                drawRect(Color(0xFF13293E), Offset(x, h - bh), Size(w / 22f, bh))
-                for (j in 0..3) {
-                    val y = h - bh + 15f + j * 26f
-                    if (y < h) drawRect(windowColor,
-                        Offset(x + 4f, y), Size(w / 54f, 5f))
-                }
-            }
-            // Four understated landmarks vary the journey without competing with pickups.
-            // All landmarks stay behind the player and use desaturated, low-contrast colors.
-            when (chapter) {
-                0 -> { // Centro: street lamp and a quiet city bus stop.
-                    drawLine(Color(0xFF536A79).copy(alpha=.40f),
-                        Offset(w*.84f,h*.50f),Offset(w*.84f,h*.77f),strokeWidth=w*.014f)
-                    drawRoundRect(Color(0xFF6C8491).copy(alpha=.42f),
-                        Offset(w*.77f,h*.485f),Size(w*.15f,h*.012f),
-                        CornerRadius(w*.012f))
-                    drawRoundRect(Color(0xFF304A5E).copy(alpha=.40f),
-                        Offset(w*.62f,h*.64f),Size(w*.14f,h*.10f),
-                        CornerRadius(w*.012f))
-                    drawTextAt(if (theme == GameTheme.BRASIL_EM_APUROS) "PRAÇA" else "PONTO",w*.69f,h*.665f,w*.021f,0xFF7891A0.toInt())
-                }
-                1 -> { // Dia do pagamento: bank frontage with pillars.
-                    drawRoundRect(Color(0xFF32495A).copy(alpha=.62f),
-                        Offset(w*.66f,h*.48f),Size(w*.28f,h*.27f),
-                        CornerRadius(w*.008f))
-                    drawRect(Color(0xFF8092A0).copy(alpha=.35f),
-                        Offset(w*.64f,h*.46f),Size(w*.32f,h*.022f))
-                    for (i in 0..2) {
-                        drawRect(Color(0xFF94A3AC).copy(alpha=.34f),
-                            Offset(w*(.69f+i*.092f),h*.52f),Size(w*.022f,h*.21f))
+            if (scene == GameScenery.CENTRO) {
+                drawRect(Brush.verticalGradient(skies))
+                for (i in 0..18) {
+                    val x = i * w / 18f
+                    val bh = (i * 29 % 9) * h * .017f + h * .15f
+                    drawRect(Color(0xFF13293E), Offset(x, h - bh), Size(w / 22f, bh))
+                    for (j in 0..3) {
+                        val y = h - bh + 15f + j * 26f
+                        if (y < h) drawRect(windowColor,
+                            Offset(x + 4f, y), Size(w / 54f, 5f))
                     }
-                    drawTextAt(if (theme == GameTheme.BRASIL_EM_APUROS) "PALÁCIO" else "BANCO",w*.80f,h*.505f,w*.032f,0xFFA2B2BD.toInt())
                 }
-                2 -> { // Fim do mês: subdued shops, not a wall of competing icons.
-                    for (i in 0..1) {
-                        val left = w*(.64f+i*.16f)
-                        drawRoundRect(Color(0xFF445468).copy(alpha=.50f),
-                            Offset(left,h*.56f),Size(w*.15f,h*.18f),
-                            CornerRadius(w*.009f))
-                        drawRect(Color(0xFF907D7B).copy(alpha=.45f),
-                            Offset(left,h*.55f),Size(w*.15f,h*.023f))
-                        drawRect(Color(0xFF637C87).copy(alpha=.45f),
-                            Offset(left+w*.027f,h*.61f),Size(w*.086f,h*.060f))
+                // Four understated landmarks vary the journey without competing with pickups.
+                // All landmarks stay behind the player and use desaturated, low-contrast colors.
+                when (chapter) {
+                    0 -> { // Centro: street lamp and a quiet city bus stop.
+                        drawLine(Color(0xFF536A79).copy(alpha=.40f),
+                            Offset(w*.84f,h*.50f),Offset(w*.84f,h*.77f),strokeWidth=w*.014f)
+                        drawRoundRect(Color(0xFF6C8491).copy(alpha=.42f),
+                            Offset(w*.77f,h*.485f),Size(w*.15f,h*.012f),
+                            CornerRadius(w*.012f))
+                        drawRoundRect(Color(0xFF304A5E).copy(alpha=.40f),
+                            Offset(w*.62f,h*.64f),Size(w*.14f,h*.10f),
+                            CornerRadius(w*.012f))
+                        drawTextAt(if (theme == GameTheme.BRASIL_EM_APUROS) "PRAÇA" else "PONTO",w*.69f,h*.665f,w*.021f,0xFF7891A0.toInt())
                     }
-                    drawTextAt(if (theme == GameTheme.BRASIL_EM_APUROS) "PLENÁRIO" else "COMÉRCIO",w*.78f,h*.54f,w*.030f,0xFFA5A6B0.toInt())
-                }
-                else -> { // Fechamento: tall collections office with red muted accents.
-                    drawRoundRect(Color(0xFF3A3E50).copy(alpha=.60f),
-                        Offset(w*.73f,h*.43f),Size(w*.22f,h*.32f),
-                        CornerRadius(w*.008f))
-                    for (i in 0..2) {
-                        drawRect(Color(0xFF8D6974).copy(alpha=.32f),
-                            Offset(w*.76f,h*(.47f+i*.075f)),
-                            Size(w*.15f,h*.025f))
+                    1 -> { // Dia do pagamento: bank frontage with pillars.
+                        drawRoundRect(Color(0xFF32495A).copy(alpha=.62f),
+                            Offset(w*.66f,h*.48f),Size(w*.28f,h*.27f),
+                            CornerRadius(w*.008f))
+                        drawRect(Color(0xFF8092A0).copy(alpha=.35f),
+                            Offset(w*.64f,h*.46f),Size(w*.32f,h*.022f))
+                        for (i in 0..2) {
+                            drawRect(Color(0xFF94A3AC).copy(alpha=.34f),
+                                Offset(w*(.69f+i*.092f),h*.52f),Size(w*.022f,h*.21f))
+                        }
+                        drawTextAt(if (theme == GameTheme.BRASIL_EM_APUROS) "PALÁCIO" else "BANCO",w*.80f,h*.505f,w*.032f,0xFFA2B2BD.toInt())
                     }
-                    drawTextAt(if (theme == GameTheme.BRASIL_EM_APUROS) "DÍVIDA" else "FATURAS",w*.84f,h*.70f,w*.032f,0xFF9F8490.toInt())
+                    2 -> { // Fim do mês: subdued shops, not a wall of competing icons.
+                        for (i in 0..1) {
+                            val left = w*(.64f+i*.16f)
+                            drawRoundRect(Color(0xFF445468).copy(alpha=.50f),
+                                Offset(left,h*.56f),Size(w*.15f,h*.18f),
+                                CornerRadius(w*.009f))
+                            drawRect(Color(0xFF907D7B).copy(alpha=.45f),
+                                Offset(left,h*.55f),Size(w*.15f,h*.023f))
+                            drawRect(Color(0xFF637C87).copy(alpha=.45f),
+                                Offset(left+w*.027f,h*.61f),Size(w*.086f,h*.060f))
+                        }
+                        drawTextAt(if (theme == GameTheme.BRASIL_EM_APUROS) "PLENÁRIO" else "COMÉRCIO",w*.78f,h*.54f,w*.030f,0xFFA5A6B0.toInt())
+                    }
+                    else -> { // Fechamento: tall collections office with red muted accents.
+                        drawRoundRect(Color(0xFF3A3E50).copy(alpha=.60f),
+                            Offset(w*.73f,h*.43f),Size(w*.22f,h*.32f),
+                            CornerRadius(w*.008f))
+                        for (i in 0..2) {
+                            drawRect(Color(0xFF8D6974).copy(alpha=.32f),
+                                Offset(w*.76f,h*(.47f+i*.075f)),
+                                Size(w*.15f,h*.025f))
+                        }
+                        drawTextAt(if (theme == GameTheme.BRASIL_EM_APUROS) "DÍVIDA" else "FATURAS",w*.84f,h*.70f,w*.032f,0xFF9F8490.toInt())
+                    }
                 }
+                // Discreet neighborhood signs help distinguish each financial chapter.
+                // Keep them in the background, below the pickups and outside the player's lane.
+                val neighborhood = when (chapter) {
+                    0 -> "CENTRO"
+                    1 -> "BANCO"
+                    2 -> "COMÉRCIO"
+                    else -> "COBRANÇA"
+                }
+                val signTint = if (chapter == 3) Color(0xFF62404D)
+                               else Color(0xFF38566B)
+                drawRoundRect(signTint.copy(alpha=.50f),
+                    Offset(w*.075f,h*.68f),Size(w*.30f,h*.041f),CornerRadius(w*.014f))
+                drawTextAt(neighborhood,w*.225f,h*.709f,w*.042f,0xFF819FAB.toInt())
+            } else {
+                drawAlternateScenery(scene)
             }
-            // Discreet neighborhood signs help distinguish each financial chapter.
-            // Keep them in the background, below the pickups and outside the player's lane.
-            val neighborhood = when (chapter) {
-                0 -> "CENTRO"
-                1 -> "BANCO"
-                2 -> "COMÉRCIO"
-                else -> "COBRANÇA"
-            }
-            val signTint = if (chapter == 3) Color(0xFF62404D)
-                           else Color(0xFF38566B)
-            drawRoundRect(signTint.copy(alpha=.50f),
-                Offset(w*.075f,h*.68f),Size(w*.30f,h*.041f),CornerRadius(w*.014f))
-            drawTextAt(neighborhood,w*.225f,h*.709f,w*.042f,0xFF819FAB.toInt())
             for (i in 0..19) {
                 val y = (i / 19f) * h
                 drawLine(Teal.copy(alpha=.06f), Offset(0f, y), Offset(w, y), 1f)
@@ -1157,9 +1137,18 @@ private fun BoletoRush(foreground: Boolean, ads: RewardedReviveAds?, recoveryMod
                 )
             }
             if (screen == Screen.TUTORIAL) {
-                drawPremiumSprite(coinFront,w*.77f,h*.52f,w*.075f)
-                drawPremiumSprite(billIdle,w*.75f,h*.65f,w*.08f,opacity=.65f)
-                drawPremiumSprite(shieldCollect,w*.23f,h*.55f,w*.08f)
+                when (tutorialStep) {
+                    0 -> {
+                        drawCircle(Gold.copy(alpha=.18f),w*.075f,Offset(w*.77f,h*.52f))
+                        drawPremiumSprite(coinFront,w*.77f,h*.52f,w*.075f)
+                    }
+                    1 -> {
+                        drawCircle(Teal.copy(alpha=.18f),w*.075f,Offset(w*.23f,h*.55f))
+                        drawPremiumSprite(shieldCollect,w*.23f,h*.55f,w*.08f)
+                        drawPremiumSprite(billIdle,w*.75f,h*.65f,w*.08f,opacity=.70f)
+                    }
+                    else -> Unit
+                }
                 drawPremiumSprite(heroIdle,tutorialX*w,h*.70f,w*.12f)
             }
             if (screen == Screen.PLAY || screen == Screen.PAUSE || screen == Screen.REVIVE) {
@@ -1415,26 +1404,45 @@ private fun BoletoRush(foreground: Boolean, ads: RewardedReviveAds?, recoveryMod
         }
         if (screen == Screen.TUTORIAL) {
             Column(Modifier.align(Alignment.TopCenter).fillMaxWidth()
-                .padding(top=66.dp,start=24.dp,end=24.dp),
+                .padding(top=52.dp,start=22.dp,end=22.dp),
                 horizontalAlignment=Alignment.CenterHorizontally) {
-                Text("TREINO RÁPIDO • ${tutorialStep+1}/3", color=Teal,
-                    fontSize=14.sp,fontWeight=FontWeight.Black)
-                Spacer(Modifier.height(12.dp))
-                Text(when(tutorialStep) {
-                    0 -> "MOVA A CARTEIRA PARA A MOEDA À DIREITA"
-                    1 -> "DESVIE DO BOLETO E ALCANCE O SALDO EXTRA À ESQUERDA"
-                    else -> "PRONTO! MOEDAS PONTUAM, BOLETOS TIRAM VIDAS"
-                },color=Color.White,fontSize=19.sp,fontWeight=FontWeight.Black,
-                    textAlign=TextAlign.Center)
-                Spacer(Modifier.height(6.dp))
-                Text("Toque ou arraste o dedo. Treine sem perder vidas.",color=Muted,
-                    fontSize=13.sp,textAlign=TextAlign.Center)
+                Column(Modifier.fillMaxWidth().background(Navy.copy(alpha=.92f),RoundedCornerShape(20.dp))
+                    .padding(horizontal=18.dp,vertical=17.dp),
+                    horizontalAlignment=Alignment.CenterHorizontally) {
+                    Text("TREINO RÁPIDO • ${tutorialStep+1}/3", color=Teal,
+                        fontSize=13.sp,fontWeight=FontWeight.Black)
+                    Spacer(Modifier.height(8.dp))
+                    Row(Modifier.width(105.dp),horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+                        repeat(3) { step ->
+                            Box(Modifier.weight(1f).height(3.dp).background(
+                                if(step <= tutorialStep) Teal else Color(0xFF35516B),RoundedCornerShape(8.dp)))
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text(when(tutorialStep) {
+                        0 -> "Pegue a moeda à direita"
+                        1 -> "Pegue o escudo à esquerda"
+                        else -> "Tudo pronto!"
+                    },color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Black,
+                        textAlign=TextAlign.Center)
+                    Spacer(Modifier.height(5.dp))
+                    Text(when(tutorialStep) {
+                        0 -> "Toque ou arraste a carteira até a moeda."
+                        1 -> "Desvie do boleto. O escudo protege você."
+                        else -> "Moedas rendem pontos. Boletos tiram vidas."
+                    },color=Muted,fontSize=13.sp,textAlign=TextAlign.Center)
+                }
             }
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                .padding(horizontal=35.dp,vertical=46.dp),
+                .padding(horizontal=35.dp,vertical=40.dp),
                 horizontalAlignment=Alignment.CenterHorizontally) {
-                if(tutorialStep==2) GameButton("COMEÇAR PARTIDA!"){finishTutorial()}
-                else GameButton("PULAR TREINO",secondary=true){finishTutorial()}
+                when (tutorialStep) {
+                    0 -> TextButton(onClick={finishTutorial()}) {
+                        Text("PULAR TREINO",color=Muted,fontSize=13.sp)
+                    }
+                    2 -> GameButton("COMEÇAR PARTIDA!"){finishTutorial()}
+                    else -> Unit
+                }
             }
         }
         if (screen == Screen.PLAY || screen == Screen.PAUSE) {
@@ -1607,13 +1615,15 @@ private fun BoletoRush(foreground: Boolean, ads: RewardedReviveAds?, recoveryMod
                 Text("RASPÃO: DESVIE POR POUCO E GANHE PONTOS",
                     color=Gold,textAlign=TextAlign.Center,fontSize=11.sp,fontWeight=FontWeight.Bold)
                 Spacer(Modifier.height(6.dp))
-                Text("${mode.duration.toInt()} SEGUNDOS  •  3 VIDAS  •  ANÚNCIO OPCIONAL",
+                Text("${mode.duration.toInt()} SEGUNDOS  •  3 VIDAS",
                     color=Muted,textAlign=TextAlign.Center,fontSize=10.sp,letterSpacing=1.sp)
                 Spacer(Modifier.height(16.dp))
                 GameButton("MODO: ${mode.title}  (${mode.duration.toInt()}s) ↻",secondary=true){switchMode()}
                 Spacer(Modifier.height(9.dp))
                 GameButton("UNIVERSO: " + if(theme==GameTheme.BRASIL_EM_APUROS)
                     "BRASIL EM APUROS" else "BOLETO RUSH",secondary=true){switchTheme()}
+                Spacer(Modifier.height(9.dp))
+                GameButton("CENÁRIO: ${scene.title} ↻",secondary=true){switchScenery()}
                 Spacer(Modifier.height(9.dp))
                 GameButton("JOGAR AGORA"){startOrTutorial()}
                 Spacer(Modifier.height(9.dp))
@@ -1631,8 +1641,6 @@ private fun BoletoRush(foreground: Boolean, ads: RewardedReviveAds?, recoveryMod
                     secondary=true){toggleHaptics()}
                 Spacer(Modifier.height(9.dp))
                 GameButton("COMO JOGAR",secondary=true){screen=Screen.HOW}
-                Spacer(Modifier.height(7.dp))
-                GameButton("DIAGNÓSTICO DO APARELHO",secondary=true) { showDiagnostics = true }
                 Spacer(Modifier.height(7.dp))
                 GameButton("POLÍTICA DE PRIVACIDADE",secondary=true) {
                     runCatching {
@@ -1928,67 +1936,6 @@ private fun BoletoRush(foreground: Boolean, ads: RewardedReviveAds?, recoveryMod
                 GameButton("MENU • DESCARTAR",secondary=true){screen=Screen.MENU}
             }
         }
-        if(screen==Screen.CHAPTER_BONUS) {
-            Box(Modifier.fillMaxSize().background(Navy.copy(alpha=.95f)))
-            Column(Modifier.align(Alignment.Center).fillMaxWidth()
-                .padding(horizontal=30.dp,vertical=16.dp),
-                horizontalAlignment=Alignment.CenterHorizontally) {
-                Text("ETAPA CONCLUÍDA!",color=Teal,fontSize=27.sp,
-                    fontWeight=FontWeight.Black,textAlign=TextAlign.Center)
-                Spacer(Modifier.height(12.dp))
-                Text(GameRunProgression.chapterName(theme,chapterBonusChapter),color=Gold,
-                    fontSize=17.sp,fontWeight=FontWeight.Bold,textAlign=TextAlign.Center)
-                Spacer(Modifier.height(17.dp))
-                Text("Você cumpriu a meta desta etapa! O prêmio normal já foi ganho.",
-                    color=Color.White,fontSize=14.sp,textAlign=TextAlign.Center)
-                Spacer(Modifier.height(12.dp))
-                val stageReward = GameChapterMissions.reward(chapterBonusChapter)
-                Text("Assista voluntariamente a um vídeo para duplicar o prêmio da meta: +R$ " +
-                    stageReward + " em notas para visuais.",
-                    color=Muted,fontSize=13.sp,textAlign=TextAlign.Center)
-                Spacer(Modifier.height(16.dp))
-                if (ads?.ready == true) {
-                    GameButton("ASSISTIR VÍDEO • +R$ " + stageReward) {
-                        val offeredChapter = chapterBonusChapter
-                        val offeredRoundId = roundId
-                        val bit = 1 shl offeredChapter
-                        bonusAdError = ""
-                        ads.offerReward(onEarned = {
-                            if (GameChapterBonusOffer.mayCreditEarned(
-                                    chapter = offeredChapter,
-                                    offeredRoundId = offeredRoundId,
-                                    currentRoundId = roundId,
-                                    completedMask = chapterMissionMask,
-                                    claimedMask = chapterBonusClaimedMask,
-                                    roundSettled = settledRound == round,
-                                    activeRun = screen == Screen.CHAPTER_BONUS ||
-                                        screen == Screen.PLAY || screen == Screen.PAUSE
-                                )) {
-                                cashCollected += stageReward
-                                chapterMissionNotes += stageReward
-                                chapterBonusClaimedMask = chapterBonusClaimedMask or bit
-                                if (screen == Screen.CHAPTER_BONUS)
-                                    screen = if (foreground) Screen.PLAY else Screen.PAUSE
-                            }
-                        }, onUnavailable = {
-                            if (offeredRoundId == roundId &&
-                                screen == Screen.CHAPTER_BONUS)
-                                bonusAdError = "Vídeo indisponível. Continue sem perder seu prêmio."
-                        })
-                    }
-                    Spacer(Modifier.height(10.dp))
-                } else {
-                    Text("Vídeo indisponível. Continue normalmente.",
-                        color=Muted,fontSize=12.sp,textAlign=TextAlign.Center)
-                    Spacer(Modifier.height(10.dp))
-                }
-                if(bonusAdError.isNotBlank()) Text(bonusAdError,color=Coral,
-                    fontSize=12.sp,textAlign=TextAlign.Center)
-                GameButton("CONTINUAR SEM ANÚNCIO",secondary=true) {
-                    screen = Screen.PLAY
-                }
-            }
-        }
         if(screen==Screen.REVIVE) {
             premiumRunning?.let { artwork -> Image(bitmap=artwork,contentDescription=null,
                 modifier=Modifier.align(Alignment.TopCenter).fillMaxWidth()
@@ -2011,24 +1958,27 @@ private fun BoletoRush(foreground: Boolean, ads: RewardedReviveAds?, recoveryMod
                     color=Color.White,fontSize=14.sp,textAlign=TextAlign.Center)
                 Spacer(Modifier.height(15.dp))
                 if(ads?.ready == true) {
-                    GameButton("ASSISTIR ANÚNCIO • REVIVER") {
+                    GameButton("VER ANÚNCIO • VOLTAR COM 1 VIDA") {
+                        val offeredRoundId = roundId
                         reviveError = ""
-                        ads?.offerRevive(onEarned = {
-                            if(screen==Screen.REVIVE && !reviveUsed) {
+                        ads.offerRevive(onEarned = {
+                            if(screen==Screen.REVIVE && offeredRoundId == roundId && !reviveUsed) {
                                 reviveUsed = true
                                 lives = 1
                                 invulnerable = 2.5f
                                 drops = emptyList()
                                 feedback = "SEGUNDA CHANCE!"
                                 feedbackSeconds = 1f
-                                screen = Screen.PLAY
+                                screen = if (foreground) Screen.PLAY else Screen.PAUSE
                             }
                         },onUnavailable = {
-                            reviveError = "Anúncio indisponível. Você pode encerrar normalmente."
+                            if (screen == Screen.REVIVE && offeredRoundId == roundId) {
+                                reviveError = "Vídeo não concluído. Você pode encerrar normalmente."
+                            }
                         })
                     }
                 } else {
-                    Text("Anúncio de teste ainda não disponível.",
+                    Text("Anúncio indisponível agora.",
                         color=Muted,fontSize=12.sp,textAlign=TextAlign.Center)
                 }
                 if(reviveError.isNotEmpty()) {
@@ -2038,9 +1988,6 @@ private fun BoletoRush(foreground: Boolean, ads: RewardedReviveAds?, recoveryMod
                 }
                 Spacer(Modifier.height(14.dp))
                 GameButton("NÃO, ENCERRAR PARTIDA",secondary=true){finish(false)}
-                Spacer(Modifier.height(13.dp))
-                Text("PROPAGANDA 100% OPCIONAL • MODO DE TESTES",
-                    color=Muted,fontSize=10.sp,textAlign=TextAlign.Center)
             }
         }
         if(screen==Screen.END) {
@@ -2143,76 +2090,72 @@ private fun BoletoRush(foreground: Boolean, ads: RewardedReviveAds?, recoveryMod
                 if (magnetUses > 0) Text("ÍMÃ COLETADO $magnetUses VEZ(ES)",
                     color=Color(0xFFECA8FF),fontSize=11.sp)
                 Spacer(Modifier.height(14.dp))
+                // Normal actions precede the optional offer; declining is not a separate gate.
+                GameButton("JOGAR DE NOVO"){begin()}
+                Spacer(Modifier.height(8.dp))
+                GameButton("MENU",secondary=true){screen=Screen.MENU}
+                Spacer(Modifier.height(12.dp))
                 val bonusPreview = RewardedRoundBonus.preview(prefs, roundId)
-                if (roundDoubleClaimed || RewardedRoundBonus.wasClaimed(prefs,roundId)) {
+                if (roundDoubleClaimed || RewardedRoundBonus.wasClaimed(prefs, roundId)) {
                     Text("BÔNUS DO VÍDEO RECEBIDO!",color=Teal,
                         fontSize=13.sp,fontWeight=FontWeight.Black)
-                    Spacer(Modifier.height(10.dp))
-                } else if (bonusPreview != null) {
-                    val receiptForBonus = GameSettlement.latestReceipt(prefs)
-                    val fullBonus = bonusPreview.coins == (receiptForBonus?.coinsBanked ?: 0) &&
-                        bonusPreview.notes == (receiptForBonus?.notesBanked ?: 0)
-                    Text((if (fullBonus) "BÔNUS OPCIONAL: " else "CARTEIRA QUASE CHEIA: ") +
-                        "assista voluntariamente a um vídeo e receba +" +
-                        bonusPreview.coins + " moedas raras e +R$ " +
-                        bonusPreview.notes +
-                        " em notas. Apenas uma vez por partida.",
+                    Spacer(Modifier.height(8.dp))
+                } else if (ads?.ready == true && bonusPreview != null) {
+                    val rewards = listOfNotNull(
+                        bonusPreview.coins.takeIf { it > 0 }?.let { "$it moedas virtuais" },
+                        bonusPreview.notes.takeIf { it > 0 }?.let { "$it notas virtuais para visuais" }
+                    ).joinToString(" e ")
+                    Text("Bônus opcional: conclua um vídeo e ganhe $rewards. Seus ganhos normais já estão salvos.",
                         color=Muted,fontSize=12.sp,textAlign=TextAlign.Center)
-                    Spacer(Modifier.height(9.dp))
-                    if (ads?.ready == true) {
-                        GameButton(if (fullBonus) "ASSISTIR VÍDEO • DOBRAR RECOMPENSAS"
-                            else "ASSISTIR VÍDEO • BÔNUS DISPONÍVEL") {
-                            bonusAdError = ""
-                            ads.offerReward(onEarned = {
-                                if (screen == Screen.END && !roundDoubleClaimed) {
-                                    val claim = RewardedRoundBonus.claimDouble(prefs,roundId)
-                                    if (claim != null) {
-                                        roundDoubleClaimed = true
-                                        wallet = claim.wallet
-                                        cashWallet = claim.cash
-                                    } else if (!RewardedRoundBonus.wasClaimed(prefs,roundId)) {
-                                        bonusAdError = "Não foi possível confirmar o bônus."
-                                    }
+                    Spacer(Modifier.height(7.dp))
+                    GameButton("VER ANÚNCIO • RECEBER BÔNUS",secondary=true) {
+                        val offeredRoundId = roundId
+                        bonusAdError = ""
+                        ads.offerReward(onEarned = {
+                            if (screen == Screen.END && offeredRoundId == roundId && !roundDoubleClaimed) {
+                                val claim = RewardedRoundBonus.claimDouble(prefs, offeredRoundId)
+                                if (claim != null) {
+                                    roundDoubleClaimed = true
+                                    wallet = claim.wallet
+                                    cashWallet = claim.cash
+                                } else if (!RewardedRoundBonus.wasClaimed(prefs, offeredRoundId)) {
+                                    bonusAdError = "Não foi possível confirmar o bônus."
                                 }
-                            }, onUnavailable = {
-                                bonusAdError = "Vídeo indisponível. Seus ganhos normais estão salvos."
-                            })
-                        }
-                        Spacer(Modifier.height(9.dp))
-                    } else {
-                        Text("Anúncio recompensado indisponível agora.",
-                            color=Muted,fontSize=12.sp,textAlign=TextAlign.Center)
+                            }
+                        }, onUnavailable = {
+                            if (screen == Screen.END && offeredRoundId == roundId) {
+                                bonusAdError = "Vídeo não concluído. Seus ganhos normais estão salvos."
+                            }
+                        })
                     }
-                }
-                if (GameRelics.rewardedEligible(prefs, roundId)) {
                     Spacer(Modifier.height(10.dp))
-                    Text("BÔNUS EXTRA OPCIONAL: +1 RELÍQUIA POR VÍDEO CONCLUÍDO.",
-                        color=Gold,fontSize=12.sp,textAlign=TextAlign.Center)
-                    if (ads?.ready == true) {
-                        GameButton("ASSISTIR VÍDEO • +1 RELÍQUIA",secondary=true) {
-                            bonusAdError = ""
-                            ads.offerReward(onEarned = {
-                                if (screen == Screen.END &&
-                                    GameRelics.claimAdBonus(prefs, roundId)) {
+                } else if (ads?.ready == true && GameRelics.rewardedEligible(prefs, roundId)) {
+                    Text("Bônus opcional: conclua um vídeo para ganhar 1 fragmento de relíquia.",
+                        color=Muted,fontSize=12.sp,textAlign=TextAlign.Center)
+                    Spacer(Modifier.height(7.dp))
+                    GameButton("VER ANÚNCIO • +1 FRAGMENTO",secondary=true) {
+                        val offeredRoundId = roundId
+                        bonusAdError = ""
+                        ads.offerReward(onEarned = {
+                            if (screen == Screen.END && offeredRoundId == roundId) {
+                                if (GameRelics.claimAdBonus(prefs, offeredRoundId)) {
                                     relicWallet = GameRelics.balance(prefs)
                                 } else {
                                     bonusAdError = "Bônus não registrado nesta partida."
                                 }
-                            }, onUnavailable = {
+                            }
+                        }, onUnavailable = {
+                            if (screen == Screen.END && offeredRoundId == roundId) {
                                 bonusAdError = "Vídeo não concluído. Suas relíquias continuam salvas."
-                            })
-                        }
-                    } else {
-                        Text("Vídeo de relíquia indisponível agora.",
-                            color=Muted,fontSize=12.sp,textAlign=TextAlign.Center)
+                            }
+                        })
                     }
+                    Spacer(Modifier.height(10.dp))
                 }
                 if (bonusAdError.isNotBlank()) {
                     Text(bonusAdError,color=Coral,fontSize=12.sp,textAlign=TextAlign.Center)
                     Spacer(Modifier.height(10.dp))
                 }
-                GameButton("JOGAR DE NOVO"){begin()}
-                Spacer(Modifier.height(10.dp))
                 GameButton("COMPARTILHAR PONTOS",secondary=true){
                     val intent = Intent(Intent.ACTION_SEND).apply {
                         type="text/plain"
@@ -2228,11 +2171,9 @@ private fun BoletoRush(foreground: Boolean, ads: RewardedReviveAds?, recoveryMod
                     album = GameRelicAlbum.progress(prefs)
                     screen=Screen.ALBUM
                 }
-                Spacer(Modifier.height(10.dp))
-                GameButton("MENU",secondary=true){screen=Screen.MENU}
             }
         }
-        Text("v$appVersion • FEITO NO BRASIL",color=Color.White.copy(alpha=.35f),
+        Text("v${appVersion.substringBefore("-")} • FEITO NO BRASIL",color=Color.White.copy(alpha=.35f),
             fontSize=9.sp,modifier=Modifier.align(Alignment.BottomCenter)
                 .padding(bottom=7.dp))
     }
