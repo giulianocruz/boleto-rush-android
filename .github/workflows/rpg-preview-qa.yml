@@ -55,7 +55,11 @@ jobs:
           export JAVA_HOME="${JAVA_HOME_21_X64:?Hosted runner must provide Java 21}"
           export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           image="system-images;android-35;google_apis;x86_64"
-          sdkmanager --install "emulator" "$image"
+          for attempt in 1 2 3; do
+            if sdkmanager --install "emulator" "$image"; then break; fi
+            [[ "$attempt" != 3 ]] || exit 1
+            sleep 8
+          done
           mkdir -p smoke-output
           accel=(-accel off)
           if [[ -c /dev/kvm ]]; then
