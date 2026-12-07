@@ -1,7 +1,7 @@
 name: Boleto Rush RPG — Android QA
 on:
   push:
-    branches: [feature/boleto-rush-rpg-feira]
+    branches: [feature/boleto-rpg-feira-save]
     paths:
       - 'app/**'
       - 'docs/BOLETO_RUSH_RPG.md'
@@ -18,7 +18,7 @@ concurrency:
 jobs:
   preview:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     env:
       BOLETO_RPG_QA: '1'
     steps:
@@ -40,11 +40,134 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk qa/Boleto-Rush-RPG-Feira-QA.apk
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging qa/Boleto-Rush-RPG-Feira-QA.apk >qa/badging.txt
           grep -F "package: name='br.com.proximaera.boletorush.qa.rpg'" qa/badging.txt
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs qa/Boleto-Rush-RPG-Feira-QA.apk >qa/signature.txt
-          (cd qa && sha256sum Boleto-Rush-RPG-Feira-QA.apk >SHA256SUMS)
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs qa/Boleto-Rush-RPG-Feira-QA.apk >qa/signature.txt
+          (cd qa && sha256sum Boleto-Rush-RPG-Feira-QA.apk >SHA256SUMS && cat SHA256SUMS signature.txt)
       - uses: actions/upload-artifact@v4
         with:
           name: Boleto-Rush-RPG-Feira-QA
           path: qa/
           if-no-files-found: error
+          retention-days: 7
+      - name: Verify Feira save across Android force-stop
+        shell: bash
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="${JAVA_HOME_21_X64:?Hosted runner must provide Java 21}"
+          export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          image="system-images;android-35;google_apis;x86_64"
+          for attempt in 1 2 3; do
+            if sdkmanager --install "emulator" "$image"; then break; fi
+            [[ "$attempt" != 3 ]] || exit 1
+            sleep 8
+          done
+          mkdir -p smoke-output
+          accel=(-accel off)
+          if [[ -c /dev/kvm ]]; then
+            sudo chown "$(id -u):$(id -g)" /dev/kvm
+            if emulator -accel-check; then
+              accel=(-accel on)
+            fi
+          fi
+          printf 'Emulator acceleration: %s\n' "${accel[*]}"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/boleto-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          printf 'no\n' | avdmanager create avd --force --name boleto_ci --package "$image"
+          emulator -list-avds | grep -x boleto_ci || { echo 'AVD creation failed'; avdmanager list avd; exit 1; }
+          emulator @boleto_ci -port 5554 "${accel[@]}" -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect >smoke-output/emulator.log 2>&1 &
+          emulator_pid=$!
+          trap 'adb -s emulator-5554 emu kill >/dev/null 2>&1 || kill "$emulator_pid" 2>/dev/null || true' EXIT
+          timeout 210 adb -s emulator-5554 wait-for-device || { tail -80 smoke-output/emulator.log; exit 1; }
+          timeout 420 bash -c 'until [[ "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 4; done' || { tail -80 smoke-output/emulator.log; exit 1; }
+          adb -s emulator-5554 shell input keyevent 82
+          python3 - <<'PY'
+          import re, subprocess, time, xml.etree.ElementTree as ET
+          p = "br.com.proximaera.boletorush.qa.rpg"
+          def adb(*args): return subprocess.check_output(["adb", "-s", "emulator-5554", *args], timeout=22)
+          def launch(): adb("shell", "am", "start", "-W", "-n", p + "/br.com.proximaera.boletorush.MainActivity")
+          def snapshot():
+              adb("shell", "uiautomator", "dump", "/sdcard/rpg.xml")
+              return ET.fromstring(adb("exec-out", "cat", "/sdcard/rpg.xml"))
+          def find(label, tap=False):
+              until = time.monotonic() + 55
+              while time.monotonic() < until:
+                  root = snapshot()
+                  labels = [node.get("text", "") for node in root.iter("node")]
+                  with open("smoke-output/last-ui.xml", "wb") as fp: fp.write(ET.tostring(root))
+                  if any(node.get("resource-id") == "android:id/immersive_cling_title" for node in root.iter("node")):
+                      ok = next(node for node in root.iter("node") if node.get("resource-id") == "android:id/ok")
+                      x1, y1, x2, y2 = map(int, re.findall(r"\d+", ok.get("bounds", "")))
+                      adb("shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
+                      continue
+                  for node in root.iter("node"):
+                      if not node.get("text", "").startswith(label): continue
+                      x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds", "")))
+                      if min(x2-x1, y2-y1) < 8: continue
+                      if tap:
+                          adb("shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
+                      print(label, flush=True)
+                      return
+                  if label == "PRÉVIA RPG" and any("JOGAR" in text or "RELÍQUIAS" in text for text in labels):
+                      adb("shell", "input", "swipe", "520", "1450", "520", "980", "300")
+                  elif label != "PRÉVIA RPG":
+                      adb("shell", "input", "swipe", "520", "1450", "520", "980", "300")
+              shot("falha")
+              with open("smoke-output/app-log.txt", "wb") as fp:
+                  fp.write(adb("logcat", "-d", "-s", "AndroidRuntime:E", "BoletoRush:V"))
+              raise AssertionError((label, labels))
+          def shot(name):
+              with open("smoke-output/" + name + ".png", "wb") as fp: fp.write(adb("exec-out", "screencap", "-p"))
+          adb("shell", "wm", "size", "1080x1920")
+          adb("shell", "wm", "density", "320")
+          adb("shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed")
+          adb("install", "qa/Boleto-Rush-RPG-Feira-QA.apk")
+          launch()
+          time.sleep(8)
+          shot("00-menu")
+          find("PRÉVIA RPG", True)
+          find("Primeiras moedas")
+          shot("01-feira")
+          find("Direita •", True)
+          find("Troco do pastel")
+          def restart_preview():
+              adb("shell", "am", "force-stop", p)
+              launch()
+              find("PRÉVIA RPG", True)
+          restart_preview()
+          find("Troco do pastel")
+          find("R$ 7,25")
+          shot("01b-apos-fechar-app")
+          find("Esquerda •", True)
+          find("Corredor das barracas")
+          find("Centro •", True)
+          for week, encounters in enumerate([["Conta da luz", "A rota longa", "Taxa da maquininha"], ["O cardápio mudou", "Horário de pico", "Reajuste surpresa"], ["Chefão: Taxa Extra", "Chefão: Cobrança Dobrada", "Chefão: Boleto de R$ 12"]], 2):
+              find("FEIRA NOTURNA • SEMANA " + str(week) + "/4")
+              for encounter, lane in zip(encounters, [["Direita","Esquerda","Centro"], ["Centro","Direita","Esquerda"], ["Direita","Esquerda","Direita"]][week-2]):
+                  find(encounter)
+                  find(lane + " •", True)
+          find("SALÁRIO CAIU! +R$ 18,00")
+          find("Saldo: R$ 28,00")
+          find("Carreira: 4/4")
+          restart_preview()
+          find("SALÁRIO CAIU! +R$ 18,00")
+          find("Saldo: R$ 28,00")
+          shot("02-fechamento-sem-duplicar-salario")
+          find("MELHORAR A CASA", True)
+          find("Casa: ventilador novo")
+          find("Saldo: R$ 15,00")
+          restart_preview()
+          find("Casa: ventilador novo")
+          find("Saldo: R$ 15,00")
+          find("VENDER POR", True)
+          find("Casa: ventilador antigo")
+          find("Saldo: R$ 21,50")
+          shot("03-venda")
+          find("RECOMEÇAR PRÉVIA", True)
+          find("Primeiras moedas")
+          find("R$ 7,00")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Boleto-Rush-RPG-Feira-Save-Smoke
+          path: smoke-output/
           retention-days: 7

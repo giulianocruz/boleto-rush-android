@@ -12,9 +12,13 @@ O APK de teste do RPG usa br.com.proximaera.boletorush.qa.rpg (sem substituir o 
 
 ## Primeiro checkpoint
 
-Prévia isolada no menu do build de teste. Quatro semanas em que se escolhe a faixa, moedas de 5/10/25 centavos, cobranças e um boleto de R$ 12 com faixa segura. No fim, o salário cai uma vez; saldo negativo é permitido e a venda do ventilador é opcional. Contagem de semanas limpas é o primeiro ensaio de carreira, não uma promoção completa. Sem anúncios ou ligação com a economia existente. Estado sobrevivente à recriação normal de configuração da tela, não um save durável de campanha.
+Prévia isolada no menu do build de teste. Quatro semanas em que se escolhe a faixa, moedas de 5/10/25 centavos, cobranças e um boleto de R$ 12 com faixa segura. No fim, o salário cai uma vez; saldo negativo é permitido e a venda do ventilador é opcional. Contagem de semanas limpas é o primeiro ensaio de carreira, não uma promoção completa. Sem anúncios ou ligação com a economia existente. O save local e versionado guarda cada escolha confirmada e o fechamento inteiro, sem tocar no modo arcade. Volte à prévia pelo menu após fechar o app. Ainda não é o save completo de campanha nem a corrida em tempo real.
 
 Build de QA: `BOLETO_RPG_QA=1 ./gradlew :app:verifyPlayIdentity :app:testDebugUnitTest :app:assembleDebug`.
+
+## Critério para homologar o save no Android
+
+Instale o APK QA limpo; escolha Direita no primeiro evento e confirme Troco do pastel com R$ 7,25. Use force-stop, reabra e entre na prévia: posição e saldo devem voltar. Conclua a quarta semana, anote o saldo, faça force-stop e reabra mais uma vez: o salário não pode cair outra vez. Compre o ventilador e repita para conferir saldo e propriedade. Confirme que o save do modo atual não foi modificado.
 
 ## Caminho até o jogo completo
 
