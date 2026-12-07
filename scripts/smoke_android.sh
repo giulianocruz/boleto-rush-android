@@ -1,28 +1,66 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# This scripted smoke test is for an emulator and the QA APK only.
 APK="${BOLETO_TEST_APK:-app/build/outputs/apk/debug/app-debug.apk}"
-PACKAGE="br.com.proximaera.boletorush"
-ACTIVITY="$PACKAGE/.MainActivity"
-OUT="smoke-output"
-mkdir -p "$OUT"
+PACKAGE="br.com.proximaera.boletorush.qa"
+ACTIVITY="$PACKAGE/br.com.proximaera.boletorush.MainActivity"
+OUT="${BOLETO_SMOKE_OUT:-smoke-output}"
+AAPT="${BOLETO_TEST_AAPT:-${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}/build-tools/36.0.0/aapt}"
+if [[ ! -x "$AAPT" ]] && ! command -v "$AAPT" >/dev/null; then
+  AAPT=aapt
+fi
+[[ -f "$APK" ]] || { echo "FAIL: APK not found: $APK" >&2; exit 1; }
+if ! badging="$("$AAPT" dump badging "$APK")"; then
+  echo 'FAIL: cannot inspect APK. Set BOLETO_TEST_AAPT to the Android SDK aapt.' >&2
+  exit 1
+fi
+if ! grep -qF "package: name='$PACKAGE'" <<< "$badging"; then
+  echo "FAIL: expected the QA APK ($PACKAGE); nothing installed." >&2
+  exit 1
+fi
 
-adb wait-for-device
-adb shell wm size 1080x1920
-adb install -r "$APK"
-adb shell am force-stop "$PACKAGE" || true
-# Certain Google API emulator images refuse to clear the log buffer.
-# Do not treat that platform diagnostic limitation as an app failure.
-adb logcat -c || echo 'WARN: logcat reset unavailable; continuing smoke test'
-adb shell am start -W -n "$ACTIVITY"
+devices="$(adb devices)"
+online_emulators=()
+while read -r candidate state _; do
+  if [[ "$candidate" =~ ^emulator-[0-9]+$ && "$state" == device ]]; then
+    online_emulators+=("$candidate")
+  fi
+done <<< "$devices"
+serial="${BOLETO_TEST_SERIAL:-}"
+if [[ -z "$serial" && "${#online_emulators[@]}" -eq 1 ]]; then
+  serial="${online_emulators[0]}"
+fi
+if [[ -z "$serial" ]] || ! printf '%s\n' "${online_emulators[@]}" | grep -qxF "$serial"; then
+  echo 'FAIL: start one Android emulator or set BOLETO_TEST_SERIAL to an online emulator serial. Physical devices are not used.' >&2
+  exit 1
+fi
+qa_adb() { adb -s "$serial" "$@"; }
+
+mkdir -p "$OUT"
+remote_prefix="/data/local/tmp/boleto-smoke-$$"
+wm_before="$(qa_adb shell wm size | tr -d '\r')"
+previous_override="$(sed -nE 's/^Override size: ([0-9]+x[0-9]+)$/\1/p' <<< "$wm_before")"
+cleanup() {
+  qa_adb shell wm size "${previous_override:-reset}" >/dev/null 2>&1 || true
+  qa_adb shell rm -f "${remote_prefix}-window.xml" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+qa_adb shell wm size 1080x1920
+qa_adb install -r "$APK"
+qa_adb shell am force-stop "$PACKAGE"
+log_since="$(qa_adb shell "date '+%m-%d %H:%M:%S.000'" | tr -d '\r')"
+qa_adb shell am start -W -n "$ACTIVITY"
 sleep 8
 
 assert_alive() {
   local process_id
-  process_id="$(adb shell pidof "$PACKAGE" | tr -d '\r')"
+  process_id="$(qa_adb shell pidof "$PACKAGE" | tr -d '\r' || true)"
   if [ -z "$process_id" ]; then
     echo "FAIL: Boleto Rush exited or crashed"
-    adb logcat -d -t 600 -s AndroidRuntime:E ActivityManager:E > "$OUT/crash-log.txt" || true
+    qa_adb logcat -d -T "$log_since" -s AndroidRuntime:E ActivityManager:E > "$OUT/crash-log.txt" || true
     cat "$OUT/crash-log.txt"
     exit 1
   fi
@@ -31,14 +69,14 @@ assert_alive() {
 
 capture() {
   local name="$1"
-  adb shell screencap -p "/sdcard/$name.png"
-  adb pull "/sdcard/$name.png" "$OUT/$name.png" >/dev/null
+  qa_adb exec-out screencap -p > "$OUT/$name.png"
+  test -s "$OUT/$name.png"
 }
 
 find_button_center() {
   local label="$1"
-  adb shell uiautomator dump /sdcard/smoke.xml >/dev/null
-  adb pull /sdcard/smoke.xml "$OUT/ui.xml" >/dev/null
+  qa_adb shell uiautomator dump "${remote_prefix}-window.xml" >/dev/null || return 1
+  qa_adb pull "${remote_prefix}-window.xml" "$OUT/ui.xml" >/dev/null || return 1
   python3 - "$OUT/ui.xml" "$label" <<'PY'
 import sys, re, xml.etree.ElementTree as ET
 root = ET.parse(sys.argv[1]).getroot()
@@ -61,8 +99,8 @@ PY
 assert_alive
 # First-launch Android emulator displays its own immersive-mode confirmation.
 # Dismiss it before looking for Compose buttons; this is not an app crash.
-adb shell uiautomator dump /sdcard/initial-window.xml >/dev/null
-adb pull /sdcard/initial-window.xml "$OUT/initial-window.xml" >/dev/null
+qa_adb shell uiautomator dump "${remote_prefix}-window.xml" >/dev/null
+qa_adb pull "${remote_prefix}-window.xml" "$OUT/initial-window.xml" >/dev/null
 if grep -q 'immersive_cling_title' "$OUT/initial-window.xml"; then
   read -r confirm_x confirm_y < <(python3 - "$OUT/initial-window.xml" <<'PY'
 import re, sys, xml.etree.ElementTree as ET
@@ -77,95 +115,101 @@ for node in root.iter('node'):
 raise SystemExit("Immersive confirmation not found")
 PY
   )
-  adb shell input tap "$confirm_x" "$confirm_y"
+  qa_adb shell input tap "$confirm_x" "$confirm_y"
   sleep 2
 fi
 assert_alive
-capture menu-rc160
+capture menu
 
 # The new permanent progression store must be available without an account.
 read -r x y < <(find_button_center 'LOJA DE MELHORIAS')
-adb shell input tap "$x" "$y"
+qa_adb shell input tap "$x" "$y"
 sleep 2
 find_button_center 'COFRE DA CARTEIRA' >/dev/null
 find_button_center 'ÍMÃ MAGNÉTICO' >/dev/null
 find_button_center 'MELHORAR ÍMÃ' >/dev/null
-capture store-rc160
+capture store
 if ! find_button_center 'VOLTAR AO MENU' >/dev/null 2>&1; then
-  adb shell input swipe 540 1450 540 580 550
+  qa_adb shell input swipe 540 1450 540 580 550
   sleep 1
 fi
 read -r x y < <(find_button_center 'VOLTAR AO MENU')
-adb shell input tap "$x" "$y"
+qa_adb shell input tap "$x" "$y"
 sleep 1
 
 # Confirm vibration preference is interactive and can be restored for the tester.
-read -r x y < <(find_button_center 'VIBRAÇÃO: LIGADA')
-adb shell input tap "$x" "$y"
+vibration_before='VIBRAÇÃO: LIGADA'
+vibration_other='VIBRAÇÃO: DESLIGADA'
+if ! find_button_center "$vibration_before" >/dev/null 2>&1; then
+  vibration_before='VIBRAÇÃO: DESLIGADA'
+  vibration_other='VIBRAÇÃO: LIGADA'
+fi
+read -r x y < <(find_button_center "$vibration_before")
+qa_adb shell input tap "$x" "$y"
 sleep 1
-read -r x y < <(find_button_center 'VIBRAÇÃO: DESLIGADA')
-adb shell input tap "$x" "$y"
+read -r x y < <(find_button_center "$vibration_other")
+qa_adb shell input tap "$x" "$y"
 sleep 1
-find_button_center 'VIBRAÇÃO: LIGADA' >/dev/null
+find_button_center "$vibration_before" >/dev/null
 
 # Verify diagnostics. On shorter screens, scroll the menu to the lower buttons.
 if ! find_button_center 'DIAGNÓSTICO DO APARELHO' >/dev/null 2>&1; then
-  adb shell input swipe 540 1350 540 690 450
+  qa_adb shell input swipe 540 1350 540 690 450
   sleep 1
 fi
 read -r x y < <(find_button_center 'DIAGNÓSTICO DO APARELHO')
-adb shell input tap "$x" "$y"
+qa_adb shell input tap "$x" "$y"
 sleep 2
 find_button_center 'COMPARTILHAR' >/dev/null
-capture diagnostics-rc160
+capture diagnostics
 read -r x y < <(find_button_center 'FECHAR')
-adb shell input tap "$x" "$y"
+qa_adb shell input tap "$x" "$y"
 sleep 1
 if ! find_button_center 'JOGAR AGORA' >/dev/null 2>&1; then
-  adb shell input swipe 540 700 540 1420 450
+  qa_adb shell input swipe 540 700 540 1420 450
   sleep 1
 fi
 find_button_center 'JOGAR AGORA' >/dev/null
 
 # Capture an authentic tutorial screen directly from the current app build.
 read -r x y < <(find_button_center 'COMO JOGAR')
-adb shell input tap "$x" "$y"
+qa_adb shell input tap "$x" "$y"
 sleep 2
 assert_alive
-capture instructions-rc160
+capture instructions
 read -r x y < <(find_button_center 'TREINAR CONTROLES')
-adb shell input tap "$x" "$y"
+qa_adb shell input tap "$x" "$y"
 sleep 2
 assert_alive
-capture tutorial-step1-rc160
+capture tutorial-step1
 find_button_center 'TREINO RÁPIDO' >/dev/null
 # Move right to collect the tutorial coin, then left to reach the shield.
-adb shell input swipe 540 1050 865 1050 350
+qa_adb shell input swipe 540 1050 865 1050 350
 sleep 1
 find_button_center 'TREINO RÁPIDO • 2/3' >/dev/null
-adb shell input swipe 865 1050 210 1050 400
+qa_adb shell input swipe 865 1050 210 1050 400
 sleep 1
 find_button_center 'TREINO RÁPIDO • 3/3' >/dev/null
-capture tutorial-complete-rc160
+capture tutorial-complete
 read -r x y < <(find_button_center 'COMEÇAR PARTIDA!')
-adb shell input tap "$x" "$y"
+qa_adb shell input tap "$x" "$y"
 sleep 3
 assert_alive
-capture gameplay-rc160
+capture gameplay
 
 # Let the actual 45s Classic gameplay finish. If the player lost, decline
 # the optional test ad and capture the genuine score/results screen.
 sleep 48
 assert_alive
 if read -r x y < <(find_button_center 'NÃO, ENCERRAR PARTIDA' 2>/dev/null); then
-  adb shell input tap "$x" "$y"
+  qa_adb shell input tap "$x" "$y"
   sleep 2
 fi
 read -r x y < <(find_button_center 'JOGAR DE NOVO')
 assert_alive
-capture results-rc160
-adb logcat -d -t 1500 -s AndroidRuntime:E > "$OUT/crash-log.txt" || true
-if grep -q 'FATAL EXCEPTION' "$OUT/crash-log.txt"; then
+capture results
+qa_adb logcat -d -T "$log_since" -s AndroidRuntime:E > "$OUT/crash-log.txt" || true
+if grep -qF "Process: $PACKAGE, PID:" "$OUT/crash-log.txt"; then
   cat "$OUT/crash-log.txt"
   exit 1
 fi
