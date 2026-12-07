@@ -1,7 +1,7 @@
 name: Boleto Rush RPG — Android QA
 on:
   push:
-    branches: [feature/boleto-rush-rpg-feira]
+    branches: [qa/boleto-rpg-feira-smoke]
     paths:
       - 'app/**'
       - 'docs/BOLETO_RUSH_RPG.md'
@@ -18,7 +18,7 @@ concurrency:
 jobs:
   preview:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     env:
       BOLETO_RPG_QA: '1'
     steps:
@@ -47,4 +47,94 @@ jobs:
           name: Boleto-Rush-RPG-Feira-QA
           path: qa/
           if-no-files-found: error
+          retention-days: 7
+      - name: Launch isolated Android and run the app smoke test
+        shell: bash
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="${JAVA_HOME_21_X64:?Hosted runner must provide Java 21}"
+          export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          image="system-images;android-35;google_apis;x86_64"
+          sdkmanager --install "emulator" "$image"
+          mkdir -p smoke-output
+          accel=(-accel off)
+          if [[ -c /dev/kvm ]]; then
+            sudo chown "$(id -u):$(id -g)" /dev/kvm
+            if emulator -accel-check; then
+              accel=(-accel on)
+            fi
+          fi
+          printf 'Emulator acceleration: %s\n' "${accel[*]}"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/boleto-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          printf 'no\n' | avdmanager create avd --force --name boleto_ci --package "$image"
+          emulator -list-avds | grep -x boleto_ci || { echo 'AVD creation failed'; avdmanager list avd; exit 1; }
+          emulator @boleto_ci -port 5554 "${accel[@]}" -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect >smoke-output/emulator.log 2>&1 &
+          emulator_pid=$!
+          trap 'adb -s emulator-5554 emu kill >/dev/null 2>&1 || kill "$emulator_pid" 2>/dev/null || true' EXIT
+          timeout 210 adb -s emulator-5554 wait-for-device || { tail -80 smoke-output/emulator.log; exit 1; }
+          timeout 420 bash -c 'until [[ "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 4; done' || { tail -80 smoke-output/emulator.log; exit 1; }
+          adb -s emulator-5554 shell input keyevent 82
+          python3 - <<'PY'
+          import re, subprocess, time, xml.etree.ElementTree as ET
+          p = "br.com.proximaera.boletorush.qa.rpg"
+          def adb(*args): return subprocess.check_output(["adb", "-s", "emulator-5554", *args], timeout=22)
+          def launch(): adb("shell", "am", "start", "-W", "-n", p + "/br.com.proximaera.boletorush.MainActivity")
+          def snapshot():
+              adb("shell", "uiautomator", "dump", "/sdcard/rpg.xml")
+              return ET.fromstring(adb("exec-out", "cat", "/sdcard/rpg.xml"))
+          def find(label, tap=False):
+              until = time.monotonic() + 35
+              while time.monotonic() < until:
+                  for node in snapshot().iter("node"):
+                      if not node.get("text", "").startswith(label): continue
+                      if tap:
+                          x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds", "")))
+                          adb("shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
+                      print(label, flush=True)
+                      return
+                  adb("shell", "input", "swipe", "520", "750", "520", "380", "280")
+              raise AssertionError(label)
+          def shot(name):
+              with open("smoke-output/" + name + ".png", "wb") as fp: fp.write(adb("exec-out", "screencap", "-p"))
+          adb("shell", "wm", "size", "1080x1920")
+          adb("shell", "wm", "density", "320")
+          adb("install", "qa/Boleto-Rush-RPG-Feira-QA.apk")
+          launch()
+          find("PRÉVIA RPG", True)
+          find("Primeiras moedas")
+          shot("01-feira")
+          find("Direita •", True)
+          find("Troco do pastel")
+          adb("shell", "input", "keyevent", "3")
+          launch()
+          find("Troco do pastel")
+          find("Esquerda •", True)
+          find("Corredor das barracas")
+          find("Centro •", True)
+          for week, encounters in enumerate([["Conta da luz", "A rota longa", "Taxa da maquininha"], ["O cardápio mudou", "Horário de pico", "Reajuste surpresa"], ["Chefão: Taxa Extra", "Chefão: Cobrança Dobrada", "Chefão: Boleto de R$ 12"]], 2):
+              find("FEIRA NOTURNA • SEMANA " + str(week) + "/4")
+              for encounter, lane in zip(encounters, [["Direita","Esquerda","Centro"], ["Centro","Direita","Esquerda"], ["Direita","Esquerda","Direita"]][week-2]):
+                  find(encounter)
+                  find(lane + " •", True)
+          find("SALÁRIO CAIU! +R$ 18,00")
+          find("Saldo: R$ 28,00")
+          find("Carreira: 4/4")
+          shot("02-fechamento")
+          find("MELHORAR A CASA", True)
+          find("Casa: ventilador novo")
+          find("Saldo: R$ 15,00")
+          find("VENDER POR", True)
+          find("Casa: ventilador antigo")
+          find("Saldo: R$ 21,50")
+          shot("03-venda")
+          find("RECOMEÇAR PRÉVIA", True)
+          find("Primeiras moedas")
+          find("R$ 7,00")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Boleto-Rush-RPG-Feira-Smoke
+          path: smoke-output/
           retention-days: 7
