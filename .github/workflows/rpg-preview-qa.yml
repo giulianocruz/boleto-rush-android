@@ -40,8 +40,8 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk qa/Boleto-Rush-RPG-Feira-QA.apk
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging qa/Boleto-Rush-RPG-Feira-QA.apk >qa/badging.txt
           grep -F "package: name='br.com.proximaera.boletorush.qa.rpg'" qa/badging.txt
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs qa/Boleto-Rush-RPG-Feira-QA.apk >qa/signature.txt
-          (cd qa && sha256sum Boleto-Rush-RPG-Feira-QA.apk >SHA256SUMS)
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs qa/Boleto-Rush-RPG-Feira-QA.apk >qa/signature.txt
+          (cd qa && sha256sum Boleto-Rush-RPG-Feira-QA.apk >SHA256SUMS && cat SHA256SUMS signature.txt)
       - uses: actions/upload-artifact@v4
         with:
           name: Boleto-Rush-RPG-Feira-QA
@@ -86,19 +86,27 @@ jobs:
           def find(label, tap=False):
               until = time.monotonic() + 35
               while time.monotonic() < until:
-                  for node in snapshot().iter("node"):
+                  root = snapshot()
+                  if any(node.get("resource-id") == "android:id/immersive_cling_title" for node in root.iter("node")):
+                      ok = next(node for node in root.iter("node") if node.get("resource-id") == "android:id/ok")
+                      x1, y1, x2, y2 = map(int, re.findall(r"\d+", ok.get("bounds", "")))
+                      adb("shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
+                      continue
+                  for node in root.iter("node"):
                       if not node.get("text", "").startswith(label): continue
+                      x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds", "")))
+                      if min(x2-x1, y2-y1) < 8: continue
                       if tap:
-                          x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds", "")))
                           adb("shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
                       print(label, flush=True)
                       return
-                  adb("shell", "input", "swipe", "520", "750", "520", "380", "280")
+                  adb("shell", "input", "swipe", "520", "1450", "520", "750", "280")
               raise AssertionError(label)
           def shot(name):
               with open("smoke-output/" + name + ".png", "wb") as fp: fp.write(adb("exec-out", "screencap", "-p"))
           adb("shell", "wm", "size", "1080x1920")
           adb("shell", "wm", "density", "320")
+          adb("shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed")
           adb("install", "qa/Boleto-Rush-RPG-Feira-QA.apk")
           launch()
           find("PRÉVIA RPG", True)
