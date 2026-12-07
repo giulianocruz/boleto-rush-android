@@ -128,6 +128,11 @@ PY
 fi
 assert_alive
 capture menu
+snapshot_ui
+if grep -qiE 'DIAGNÓSTICO DO APARELHO|MODO DE TESTES|ANÚNCIO OPCIONAL|qa\.debug|ASSINAR' "$OUT/ui.xml"; then
+  echo 'FAIL: main menu exposes testing or non-player controls' >&2
+  exit 1
+fi
 
 # Since 2.3, the front door to permanent progression is Cofre, not Loja.
 # Compose does not expose buttons clipped below the current scroll position.
@@ -170,23 +175,15 @@ qa_adb shell input tap "$x" "$y"
 sleep 1
 find_button_center "$vibration_before" >/dev/null
 
-# Verify diagnostics. On shorter screens, scroll the menu to the lower buttons.
-if ! find_button_center 'DIAGNÓSTICO DO APARELHO' >/dev/null 2>&1; then
-  qa_adb shell input swipe 540 1350 540 690 450
-  sleep 1
-fi
-read -r x y < <(find_button_center 'DIAGNÓSTICO DO APARELHO')
-qa_adb shell input tap "$x" "$y"
-sleep 2
-find_button_center 'COMPARTILHAR' >/dev/null
-capture diagnostics
-read -r x y < <(find_button_center 'FECHAR')
+# The main menu offers only player-facing actions; privacy remains accessible.
+find_down 'POLÍTICA DE PRIVACIDADE' >/dev/null
+qa_adb shell input swipe 540 690 540 1470 450
+sleep 1
+read -r x y < <(find_button_center 'CENÁRIO: CENTRO')
 qa_adb shell input tap "$x" "$y"
 sleep 1
-if ! find_button_center 'JOGAR AGORA' >/dev/null 2>&1; then
-  qa_adb shell input swipe 540 700 540 1420 450
-  sleep 1
-fi
+find_button_center 'CENÁRIO: ORLA' >/dev/null
+capture menu-orla
 find_button_center 'JOGAR AGORA' >/dev/null
 
 # Capture an authentic tutorial screen directly from the current app build.
@@ -205,17 +202,29 @@ find_button_center 'TREINO RÁPIDO' >/dev/null
 qa_adb shell input swipe 540 1050 865 1050 350
 sleep 1
 find_button_center 'TREINO RÁPIDO • 2/3' >/dev/null
+find_button_center 'Pegue o escudo à esquerda' snapshot exact >/dev/null
+if find_button_center 'PULAR TREINO' snapshot exact >/dev/null 2>&1 ||
+   find_button_center 'COMEÇAR PARTIDA!' snapshot exact >/dev/null 2>&1; then
+  echo 'FAIL: Tutorial 2/3 contains an extra button' >&2
+  exit 1
+fi
+capture tutorial-step2
 qa_adb shell input swipe 865 1050 210 1050 400
 sleep 1
 find_button_center 'TREINO RÁPIDO • 3/3' >/dev/null
+find_button_center 'Tudo pronto!' snapshot exact >/dev/null
+if find_button_center 'PULAR TREINO' snapshot exact >/dev/null 2>&1; then
+  echo 'FAIL: Tutorial 3/3 contains an extra skip button' >&2
+  exit 1
+fi
 capture tutorial-complete
-read -r x y < <(find_button_center 'COMEÇAR PARTIDA!')
+read -r x y < <(find_button_center 'COMEÇAR PARTIDA!' snapshot exact)
 qa_adb shell input tap "$x" "$y"
 sleep 3
 assert_alive
-capture gameplay
+capture gameplay-orla
 
-# Timers stop in optional offers. Advance the real game without playing ads.
+# No ads should interrupt a live round; a defeat may offer optional revive.
 # Capture and query one UI snapshot per iteration so labels use the same frame.
 round_deadline=$((SECONDS + 125))
 reached_results=false
@@ -224,10 +233,10 @@ while (( SECONDS < round_deadline )); do
     if find_button_center 'JOGAR DE NOVO' snapshot >/dev/null 2>&1; then
       reached_results=true
       break
-    elif read -r x y < <(find_button_center 'CONTINUAR SEM ANÚNCIO' snapshot 2>/dev/null); then
-      capture stage-bonus
-      qa_adb shell input tap "$x" "$y"
-      echo 'STAGE_OFFER_SKIPPED'
+    elif find_button_center 'CONTINUAR SEM ANÚNCIO' snapshot >/dev/null 2>&1; then
+      capture unexpected-stage-offer
+      echo 'FAIL: an ad prompt interrupted a chapter in progress' >&2
+      exit 1
     elif read -r x y < <(find_button_center 'NÃO, ENCERRAR PARTIDA' snapshot 2>/dev/null); then
       qa_adb shell input tap "$x" "$y"
       echo 'REVIVE_OFFER_DECLINED'
@@ -249,6 +258,11 @@ capture results
 read -r x y < <(find_down 'MENU' exact)
 qa_adb shell input tap "$x" "$y"
 sleep 1
+read -r x y < <(find_button_center 'CENÁRIO: ORLA')
+qa_adb shell input tap "$x" "$y"
+sleep 1
+find_button_center 'CENÁRIO: FEIRA NOTURNA' >/dev/null
+capture menu-feira-noturna
 read -r x y < <(find_button_center 'MODO: CLÁSSICO')
 qa_adb shell input tap "$x" "$y"
 sleep 1
@@ -338,4 +352,4 @@ if grep -qF "Process: $PACKAGE, PID:" "$OUT/crash-log.txt"; then
   cat "$OUT/crash-log.txt"
   exit 1
 fi
-echo "SMOKE PASSED: menu, diagnostics, tutorial 3/3, Classic full round and results, Marathon manual and background pause/resume, no AndroidRuntime crashes — APK=$APK"
+echo "SMOKE PASSED: player menu, Orla and Feira Noturna, clean tutorial 2/3 and 3/3, Classic results without mid-round advertising, Marathon pause/resume, no AndroidRuntime crashes — APK=$APK"

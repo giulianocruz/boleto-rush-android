@@ -37,12 +37,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          apk_file=BoletoRush-2.3.15-qa.debug.apk
+          apk_file=BoletoRush-2.3.16-qa.debug.apk
           build_tools="$ANDROID_HOME/build-tools/36.0.0"
           mkdir -p qa-package
           cp app/build/outputs/apk/debug/app-debug.apk "qa-package/$apk_file"
           "$build_tools/aapt" dump badging "qa-package/$apk_file" >qa-package/apk-info.txt
-          grep -F "package: name='br.com.proximaera.boletorush.qa' versionCode='52' versionName='2.3.15-qa.debug'" qa-package/apk-info.txt
+          grep -F "package: name='br.com.proximaera.boletorush.qa' versionCode='53' versionName='2.3.16-qa.debug'" qa-package/apk-info.txt
           "$build_tools/apksigner" verify --verbose --print-certs "qa-package/$apk_file" >qa-package/signature.txt
           grep -F 'CN=Android Debug' qa-package/signature.txt
           (cd qa-package && sha256sum "$apk_file" >SHA256SUMS && cat SHA256SUMS)
@@ -50,7 +50,7 @@ jobs:
       - name: Retain installable debug APK for physical QA (not a release)
         uses: actions/upload-artifact@v4
         with:
-          name: BoletoRush-2.3.15-QA-APK
+          name: BoletoRush-2.3.16-QA-APK
           path: qa-package/
           retention-days: 7
           if-no-files-found: error
@@ -82,7 +82,7 @@ jobs:
           timeout 210 adb -s emulator-5554 wait-for-device || { tail -80 smoke-output/emulator.log; exit 1; }
           timeout 420 bash -c 'until [[ "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 4; done' || { tail -80 smoke-output/emulator.log; exit 1; }
           adb -s emulator-5554 shell input keyevent 82
-          BOLETO_TEST_SERIAL=emulator-5554 timeout 240 bash scripts/smoke_android.sh
+          BOLETO_TEST_SERIAL=emulator-5554 timeout 300 bash scripts/smoke_android.sh
 
       - name: Preserve QA logs and screenshots
         if: always()
