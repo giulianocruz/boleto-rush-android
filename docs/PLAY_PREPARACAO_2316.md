@@ -21,6 +21,8 @@ bash scripts/verify_play_upload.sh app/build/outputs/bundle/release/app-release.
 
 O verificador é somente leitura e não abre o arquivo da chave. Compara o certificado, assinatura JAR, versão, pacote, target, recursos AdMob e 16 KB. Se o código ou versão subir, configure `BOLETO_RELEASE_EXPECTED_VERSION_CODE` e `BOLETO_RELEASE_EXPECTED_VERSION`. A verificação local não substitui revisão do Play.
 
+O workflow histórico usa `jarsigner -verify -strict`, que retornou código 4 no AAB de teste 1.6.0 porque o certificado era autoassinado e não encadeado a uma CA pública. A própria ferramenta reconheceu a assinatura criptográfica. Não substitua a chave por essa razão; valide com o certificado de upload oficial. O workflow histórico não foi alterado.
+
 ## Política, UMP e dados
 
 | Cartão | Evidência / ponto a confirmar |
