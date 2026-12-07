@@ -1,6 +1,6 @@
 # Política de Privacidade — Boleto Rush!
 
-**Atualizada em 29 de outubro de 2026 — Próxima Era Games**
+**Atualizada em 7 de dezembro de 2026 — Próxima Era Games**
 
 O **Boleto Rush!** é um jogo casual para Android. Você pode jogar sem criar conta e sem fornecer nome, e-mail ou telefone.
 
@@ -12,11 +12,9 @@ O jogo salva localmente os recordes, quantidade de partidas, modo escolhido, sal
 
 O jogo integra o **Google User Messaging Platform (UMP)** para verificar as exigências de consentimento/privacidade ao iniciar o aplicativo. Dependendo da sua região e das configurações aplicáveis, um formulário de consentimento pode ser apresentado. Quando exigido, também disponibilizamos o acesso às opções de privacidade no menu.
 
-O **Google Mobile Ads (AdMob)** é usado exclusivamente para oferecer uma publicidade recompensada opcional quando o jogador perde uma partida. O SDK de anúncios é iniciado somente se o jogador chegar à opção de segunda chance e as condições de consentimento permitirem. Você pode recusar o anúncio e encerrar a partida. Não existem anúncios obrigatórios entre as partidas nesta versão.
+Após a abertura do menu, o jogo pode consultar o estado de privacidade pelo Google User Messaging Platform (UMP) e apresentar um formulário quando aplicável. Onde exigido, o menu oferece opções para rever essa escolha. Quando o estado indicado pelo UMP permite solicitações, o Google Mobile Ads (AdMob) pode iniciar e pré-carregar vídeos recompensados. A exibição só começa se você escolher assistir, por exemplo para tentar reviver após perder ou receber um bônus virtual no resultado. Não é necessário ver anúncios para jogar. Nenhuma recompensa é dinheiro real.
 
-O Google e seus parceiros podem tratar dados técnicos e de publicidade, conforme as configurações de consentimento, como endereço IP, informações sobre dispositivo e aplicativo, identificadores publicitários quando disponíveis, diagnósticos e interações com anúncios. Para mais informações, veja a [Política de Privacidade do Google](https://policies.google.com/privacy) e as informações de [serviços de publicidade do Google](https://policies.google.com/technologies/ads).
-
-**Situação dos testes:** as versões Android QA usam identificadores demonstrativos de anúncios do Google. A configuração e as declarações de tratamento de dados devem ser revisadas quando IDs de publicidade próprios forem ativados, antes da publicação comercial.
+O SDK de anúncios pode coletar ou compartilhar dados técnicos, como endereço IP (que pode ser usado para estimar a localização aproximada), interações com o app e com anúncios, diagnósticos e identificadores de dispositivo ou conta quando disponíveis. O Google descreve fins de publicidade, análise e prevenção de fraude e informa que esses dados são criptografados em trânsito. Consulte a [Política de Privacidade do Google](https://policies.google.com/privacy) e a [divulgação de dados do SDK](https://developers.google.com/admob/android/privacy/play-data-disclosure) para conhecer controles e práticas do serviço.
 
 ## Compartilhamento voluntário
 
@@ -24,7 +22,7 @@ A função **Compartilhar pontos** abre a interface de compartilhamento do Andro
 
 ## Crianças e pagamentos
 
-O Boleto Rush não oferece compras dentro do aplicativo, bate-papo ou contas de usuário nesta versão. A classificação etária, o público-alvo e a configuração de publicidade apropriada devem ser revisados no Google Play Console antes de qualquer lançamento público.
+O Boleto Rush não oferece compras dentro do aplicativo, bate-papo ou contas de usuário nesta versão. Consulte a classificação indicativa na página do jogo na Google Play.
 
 ## Contato e atualizações
 
