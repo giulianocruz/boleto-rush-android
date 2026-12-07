@@ -1,0 +1,50 @@
+name: Boleto Rush RPG — Android QA
+on:
+  push:
+    branches: [feature/boleto-rush-rpg-feira]
+    paths:
+      - 'app/**'
+      - 'docs/BOLETO_RUSH_RPG.md'
+      - '.github/workflows/rpg-preview-qa.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: boleto-rpg-qa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      BOLETO_RPG_QA: '1'
+    steps:
+      - uses: actions/checkout@v6.0.3
+        with:
+          persist-credentials: false
+      - uses: android-actions/setup-android@v4.0.4
+        with:
+          packages: platform-tools
+          cmdline-tools-version: '14742923'
+      - name: Build and verify isolated preview
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="${JAVA_HOME_21_X64:?}"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
+          bash ./gradlew :app:verifyPlayIdentity :app:testDebugUnitTest :app:assembleDebug --no-daemon --max-workers=2 --console=plain
+          mkdir -p qa
+          cp app/build/outputs/apk/debug/app-debug.apk qa/Boleto-Rush-RPG-Feira-QA.apk
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging qa/Boleto-Rush-RPG-Feira-QA.apk >qa/badging.txt
+          grep -F "package: name='br.com.proximaera.boletorush.qa.rpg'" qa/badging.txt
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs qa/Boleto-Rush-RPG-Feira-QA.apk >qa/signature.txt
+          (cd qa && sha256sum Boleto-Rush-RPG-Feira-QA.apk >SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Boleto-Rush-RPG-Feira-QA
+          path: qa/
+          if-no-files-found: error
+          retention-days: 7
