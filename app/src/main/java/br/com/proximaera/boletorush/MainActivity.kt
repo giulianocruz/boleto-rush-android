@@ -29,6 +29,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -240,7 +242,14 @@ private fun BoletoRush(foreground: Boolean, ads: RewardedReviveAds?, recoveryMod
     var scene by remember {
         mutableStateOf(GameScenery.fromId(prefs.getString(GameScenery.PreferenceKey, null)))
     }
-    var screen by remember { mutableStateOf(Screen.MENU) }
+    // Restore only the RPG prototype screen. Arcade screens remain transient because
+    // their live run state is not bundled; this is not a durable campaign save.
+    var screen by rememberSaveable(
+        stateSaver = Saver<Screen, Boolean>(
+            save = { it == Screen.RPG_PREVIEW },
+            restore = { if (it && !recoveryMode) Screen.RPG_PREVIEW else Screen.MENU }
+        )
+    ) { mutableStateOf(Screen.MENU) }
     // Consent forms must never be initiated from a live run.
     // If a consent update returns after the player has started, it is held
     // until returning to the menu rather than interrupting gameplay.
