@@ -16,6 +16,10 @@ Prévia isolada no menu do build de teste. Quatro semanas em que se escolhe a fa
 
 Build de QA: `BOLETO_RPG_QA=1 ./gradlew :app:verifyPlayIdentity :app:testDebugUnitTest :app:assembleDebug`.
 
+## Prévia experimental da corrida
+
+Abra a Feira e toque em **TESTAR CORRIDA EM TEMPO REAL**. Arraste horizontalmente ou toque na pista para trocar de faixa; os botões de faixa oferecem o mesmo controle. As opções chegam à linha de chegada em tempo real e cada travessia confirmada entra no mesmo save local. Os chefões têm alerta e janela maior. Use **PAUSAR CORRIDA** ou leve o app ao fundo para congelar o relógio. Se fechar definitivamente, retome pelo último evento gravado, não pelo último quadro de animação. A opção sem tempo continua acessível. O protótipo ainda usa geometria simples, sem substituir a arte original e sem alterar o modo arcade.
+
 ## Critério para homologar o save no Android
 
 Instale o APK QA limpo; escolha Direita no primeiro evento e confirme Troco do pastel com R$ 7,25. Use force-stop, reabra e entre na prévia: posição e saldo devem voltar. Conclua a quarta semana, anote o saldo, faça force-stop e reabra mais uma vez: o salário não pode cair outra vez. Compre o ventilador e repita para conferir saldo e propriedade. Confirme que o save do modo atual não foi modificado.
