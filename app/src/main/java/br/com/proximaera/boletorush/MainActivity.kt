@@ -147,7 +147,19 @@ class MainActivity : ComponentActivity() {
         // OnCreate never initializes advertising. Consent/preload may run only
         // after the first Compose menu frame; full-screen rewarded ads are
         // always shown by explicit player action, never during gameplay.
-        setContent { BoletoRush(foreground, adManager, recoveryMode) }
+        val dedicatedRpgQa = packageName == "br.com.proximaera.boletorush.qa.rpg" &&
+            (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        setContent {
+            if (dedicatedRpgQa && !recoveryMode) {
+                LaunchedEffect(Unit) {
+                    withFrameNanos { }
+                    startup.edit().putBoolean("launch_in_progress", false).apply()
+                }
+                RpgFeiraPreview(foreground, dedicated = true, onExit = {})
+            } else {
+                BoletoRush(foreground, adManager, recoveryMode)
+            }
+        }
     }
     private fun installCrashRecorder() {
         val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
@@ -1676,7 +1688,7 @@ private fun BoletoRush(foreground: Boolean, ads: RewardedReviveAds?, recoveryMod
         }
 
         if (screen == Screen.RPG_PREVIEW) {
-            RpgFeiraPreview(foreground) { screen = Screen.MENU }
+            RpgFeiraPreview(foreground, dedicated = false) { screen = Screen.MENU }
         }
 
         if (screen == Screen.STORE) {

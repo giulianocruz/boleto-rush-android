@@ -30,3 +30,11 @@ Instale o APK QA limpo; escolha Direita no primeiro evento e confirme Troco do p
 2. Terminal e Centro: quatro semanas e um chefe por mês. Rotas arriscadas, promoções, casa visível e recuperação de dívida sem anúncio nem venda obrigatória. Epílogo no terceiro salário.
 3. Teste da campanha de ponta a ponta, de preferência também em aparelho real. Medir tempo até primeira compra possível (8–12 min), tempo de campanha na primeira vez (35–60 min), duração da recuperação após um boleto forte e casos sem saída. São metas de teste, não resultados atuais. Ranking fica fora desta entrega.
 4. Registre horas reais da Feira e recalcule o prazo dos outros capítulos. 25 de janeiro de 2027 era uma meta condicional de pacote pronto para envio, não data de aprovação.
+
+
+## Critério de edição visual (teste de Giuliano, 07/12)
+
+- No RPG, a primeira tela não pode ser a home do Clássico; mostre Começar/Continuar e Opções. Campanha, Casa e Carreira só entram no menu quando tiverem função. Modo sem tempo fica em Opções e continua acessível.
+- Na pista, o permanente é semana, saldo, pausa e controles utilizáveis. Não empilhe texto de objetivo, combo, tutorial, faixa atual e aviso de chefão. Use destaque no próprio espaço da pista e texto de alerta curto. No Clássico, as observações do jogador sobre Cofre, placar e sobreposição do chefão ficam registradas, mas esta branch não altera a edição atual.
+- O resultado mostra salário, saldo e a próxima decisão; estatísticas extras ficam em detalhes quando existirem. Azul-petróleo funciona como base quieta; a identidade vem das pranchas em HQ, dos personagens e dos acentos, não de mais cromos ou letreiros.
+- Trilha leve que possa ficar em segundo plano; sons distintos para moeda, boleto e salário, sem cobrir o aviso do chefão e com opção de silenciar quando a trilha for integrada. As artes e áudio finais ainda não estão incorporados nesta triagem de interface.

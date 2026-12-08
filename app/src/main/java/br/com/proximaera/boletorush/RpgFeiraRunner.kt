@@ -64,8 +64,7 @@ internal fun RpgFeiraRunner(
     val roadway = Color(0xFF142631)
     val amber = Color(0xFFFFC548)
     val distance = elapsed.toFloat() / duration
-    if (boss) Text("CHEFÃO DA FEIRA • CUIDADO COM AS FAIXAS VERMELHAS", color = Color(0xFF8B271F), fontWeight = FontWeight.Bold)
-    Text("Toque ou arraste para trocar de faixa. A travessia confirma a faixa ao chegar.", color = roadway)
+    if (boss) Text("Chefão da Feira", color = Color(0xFF8B271F), fontWeight = FontWeight.Bold)
     Canvas(
         Modifier.fillMaxWidth().height(230.dp).clip(RoundedCornerShape(10.dp))
             .background(roadway)
@@ -97,14 +96,13 @@ internal fun RpgFeiraRunner(
         }
         drawCircle(amber, 11.dp.toPx(), Offset((lane + .5f) * band, lineY + 22.dp.toPx()))
     }
-    Text("Faixa atual: " + listOf("Esquerda", "Centro", "Direita")[lane], color = roadway, fontWeight = FontWeight.Bold)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         listOf("Esq.", "Centro", "Dir.").forEachIndexed { index, label ->
             val value = encounter.centsByLane[index]
             OutlinedButton(onClick = { lane = index }, enabled = ready,
                 modifier = Modifier.weight(1f), contentPadding = PaddingValues(2.dp)) {
                 Column {
-                    Text(label, color = roadway, fontWeight = FontWeight.Bold)
+                    Text(if (index == lane) "✓ $label" else label, color = roadway, fontWeight = FontWeight.Bold)
                     Text(GameRpgMonth.cash(value), color = if (value < 0) Color(0xFF8B271F) else Color(0xFF09695F))
                 }
             }

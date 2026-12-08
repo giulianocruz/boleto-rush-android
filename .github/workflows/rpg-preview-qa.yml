@@ -1,7 +1,7 @@
 name: Boleto Rush RPG — Android QA
 on:
   push:
-    branches: [feature/boleto-rpg-feira-tempo-real]
+    branches: [feature/boleto-rpg-interface-enxuta]
     paths:
       - 'app/**'
       - 'docs/BOLETO_RUSH_RPG.md'
@@ -122,69 +122,33 @@ jobs:
           adb("install", "qa/Boleto-Rush-RPG-Feira-QA.apk")
           launch()
           time.sleep(8)
-          shot("00-menu")
-          find("PRÉVIA RPG", True)
+          find("COMEÇAR")
+          menu = {node.get("text", "") for node in snapshot().iter("node")}
+          assert "Feira Noturna" in menu and "Opções" in menu, menu
+          assert not any(label.startswith(("COFRE", "ÁLBUM", "RECORDE", "MODO:", "UNIVERSO:")) for label in menu), menu
+          shot("00-menu-enxuto")
+          find("Opções", True)
+          find("ATIVAR MODO SEM TEMPO", True)
+          find("Voltar", True)
+          find("COMEÇAR", True)
           find("Primeiras moedas")
-          shot("01-feira")
           find("Direita •", True)
           find("Troco do pastel")
-          def restart_preview():
-              adb("shell", "am", "force-stop", p)
-              launch()
-              find("PRÉVIA RPG", True)
-          restart_preview()
-          find("Troco do pastel")
-          find("R$ 7,25")
-          shot("01b-apos-fechar-app")
-          find("Esquerda •", True)
-          find("Corredor das barracas")
-          find("Centro •", True)
-          for week, encounters in enumerate([["Conta da luz", "A rota longa", "Taxa da maquininha"], ["O cardápio mudou", "Horário de pico", "Reajuste surpresa"], ["Chefão: Taxa Extra", "Chefão: Cobrança Dobrada", "Chefão: Boleto de R$ 12"]], 2):
-              find("FEIRA NOTURNA • SEMANA " + str(week) + "/4")
-              for encounter, lane in zip(encounters, [["Direita","Esquerda","Centro"], ["Centro","Direita","Esquerda"], ["Direita","Esquerda","Direita"]][week-2]):
-                  find(encounter)
-                  find(lane + " •", True)
-          find("SALÁRIO CAIU! +R$ 18,00")
-          find("Saldo: R$ 28,00")
-          find("Carreira: 4/4")
-          restart_preview()
-          find("SALÁRIO CAIU! +R$ 18,00")
-          find("Saldo: R$ 28,00")
-          shot("02-fechamento-sem-duplicar-salario")
-          find("MELHORAR A CASA", True)
-          find("Casa: ventilador novo")
-          find("Saldo: R$ 15,00")
-          restart_preview()
-          find("Casa: ventilador novo")
-          find("Saldo: R$ 15,00")
-          find("VENDER POR", True)
-          find("Casa: ventilador antigo")
-          find("Saldo: R$ 21,50")
-          shot("03-venda")
-          find("RECOMEÇAR PRÉVIA", True)
-          find("Primeiras moedas")
-          find("R$ 7,00")
-          def checkpoint():
-              return adb("shell", "run-as", p, "cat", "files/rpg_feira_v1.save").decode().strip()
-          start = checkpoint()
-          find("TESTAR CORRIDA EM TEMPO REAL", True)
-          adb("shell", "input", "keyevent", "3")
-          time.sleep(5)
-          assert checkpoint() == start, "runner advanced while app was in background"
-          print("Background held the first gate", flush=True)
-          launch()
-          shot("04-corrida-tempo-real")
-          until = time.monotonic() + 22
-          while checkpoint() == start and time.monotonic() < until:
-              time.sleep(.25)
-          assert checkpoint() == "1|0|700|0|0|1", checkpoint()
-          print("Runner automatically settled center lane after returning", flush=True)
           adb("shell", "am", "force-stop", p)
           launch()
-          find("PRÉVIA RPG", True)
+          find("CONTINUAR", True)
           find("Troco do pastel")
-          find("R$ 7,10")
-          shot("05-persistencia-corrida")
+          find("R$ 7,25")
+          shot("01-save")
+          find("Menu", True)
+          find("Opções", True)
+          find("ATIVAR CORRIDA EM TEMPO REAL", True)
+          find("Voltar", True)
+          find("CONTINUAR", True)
+          find("PAUSAR CORRIDA")
+          labels = {node.get("text", "") for node in snapshot().iter("node")}
+          assert not any(text.startswith(("Faixa atual", "TOQUE OU ARRASTE", "TESTAR CORRIDA", "COFRE")) for text in labels), labels
+          shot("02-hud-enxuto")
           PY
       - uses: actions/upload-artifact@v4
         if: always()

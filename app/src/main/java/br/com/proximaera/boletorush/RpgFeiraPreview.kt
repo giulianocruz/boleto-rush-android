@@ -1,5 +1,6 @@
 package br.com.proximaera.boletorush
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -8,7 +9,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -27,7 +30,7 @@ private val Turquoise = Color(0xFF09695F)
 private val CoralStamp = Color(0xFF9B322C)
 
 @Composable
-internal fun RpgFeiraPreview(foreground: Boolean, onExit: () -> Unit) {
+internal fun RpgFeiraPreview(foreground: Boolean, dedicated: Boolean, onExit: () -> Unit) {
     val context = LocalContext.current
     val storage = remember(context.applicationContext) { RpgFeiraStorage(context.filesDir) }
     val scope = rememberCoroutineScope()
@@ -35,7 +38,12 @@ internal fun RpgFeiraPreview(foreground: Boolean, onExit: () -> Unit) {
     var error by remember(storage) { mutableStateOf<String?>(null) }
     var writing by remember { mutableStateOf(false) }
     var lastEffect by remember { mutableStateOf("") }
-    var realTime by remember { mutableStateOf(false) }
+    val settings = remember(context.applicationContext) {
+        context.getSharedPreferences("rpg_feira_options", android.content.Context.MODE_PRIVATE)
+    }
+    var realTime by remember { mutableStateOf(dedicated && settings.getBoolean("real_time", true)) }
+    var home by remember { mutableStateOf(dedicated) }
+    var options by remember { mutableStateOf(false) }
     LaunchedEffect(storage) {
         try {
             record = withContext(Dispatchers.IO) { storage.read() }
@@ -67,12 +75,54 @@ internal fun RpgFeiraPreview(foreground: Boolean, onExit: () -> Unit) {
         }
     }
 
+    BackHandler(enabled = dedicated && (options || !home)) {
+        if (!writing) {
+            if (options) options = false else home = true
+        }
+    }
+    if (dedicated && home) {
+        Column(
+            Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp), horizontalAlignment = Alignment.Start
+        ) {
+            Spacer(Modifier.height(34.dp))
+            Text("BOLETO RUSH", color = Paper, fontSize = 38.sp, fontWeight = FontWeight.Black)
+            Text("ATÉ O FIM DO MÊS", color = Amber, fontWeight = FontWeight.Bold)
+            if (options) {
+                Text("OPÇÕES", color = Paper, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                RpgAction(if (realTime) "ATIVAR MODO SEM TEMPO" else "ATIVAR CORRIDA EM TEMPO REAL") {
+                    realTime = !realTime
+                    settings.edit().putBoolean("real_time", realTime).apply()
+                }
+                Text("Na corrida, toque ou arraste para trocar de faixa.", color = Paper)
+                TextButton(onClick = { options = false }) { Text("Voltar", color = Paper) }
+            } else {
+                val hasProgress = (state?.completedWeeks ?: 0) > 0 || picked.isNotEmpty()
+                if (state != null) Text(
+                    when {
+                        state.receivedSalary -> "Feira Noturna • Fechamento"
+                        hasProgress -> "Feira Noturna • Semana ${state.completedWeeks + 1}/4"
+                        else -> "Feira Noturna"
+                    },
+                    color = Paper
+                )
+                error?.let { Text(it, color = Paper) }
+                Button(
+                    onClick = { home = false },
+                    enabled = current != null,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = Amber, contentColor = Ink)
+                ) { Text(if (hasProgress) "CONTINUAR" else "COMEÇAR", fontWeight = FontWeight.Black) }
+                TextButton(onClick = { options = true }) { Text("Opções", color = Paper) }
+            }
+        }
+        return
+    }
+
     Column(
         Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text("BOLETO RUSH", color = Amber, fontSize = 34.sp, fontWeight = FontWeight.Black)
-        Text("ATÉ O FIM DO MÊS • PRÉVIA", color = Paper, fontWeight = FontWeight.Bold)
         Column(
             Modifier.fillMaxWidth().background(Paper, RoundedCornerShape(12.dp)).padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -82,11 +132,11 @@ internal fun RpgFeiraPreview(foreground: Boolean, onExit: () -> Unit) {
                 if (error == null) Text("Carregando partida…", color = Ink)
             } else if (encounters != null) {
                 val encounter = encounters[picked.size]
-                Text("FEIRA NOTURNA • SEMANA ${state.completedWeeks + 1}/4", color = Turquoise, fontWeight = FontWeight.Black)
+                Text("SEMANA ${state.completedWeeks + 1}/4", color = Turquoise, fontWeight = FontWeight.Black)
                 Text(GameRpgMonth.cash(runningBalance), color = Ink, fontSize = 30.sp, fontWeight = FontWeight.Black)
-                Text(encounter.title, color = Ink, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                if (lastEffect.isNotBlank()) Text(lastEffect, color = Ink)
-                RpgAction(if (realTime) "VOLTAR À ESCOLHA SEM TEMPO" else "TESTAR CORRIDA EM TEMPO REAL", !writing) { realTime = !realTime }
+                if (!realTime) Text(encounter.title, color = Ink, fontWeight = FontWeight.Bold)
+                if (!realTime && lastEffect.isNotBlank()) Text(lastEffect, color = Ink)
+                if (!dedicated) RpgAction(if (realTime) "VOLTAR À ESCOLHA SEM TEMPO" else "TESTAR CORRIDA EM TEMPO REAL", !writing) { realTime = !realTime }
                 if (realTime) {
                     RpgFeiraRunner(current, encounter, foreground, writing) { lane ->
                         val label = listOf("Esquerda", "Centro", "Direita")[lane]
@@ -109,8 +159,7 @@ internal fun RpgFeiraPreview(foreground: Boolean, onExit: () -> Unit) {
                 Text("FECHAMENTO", color = Ink, fontSize = 32.sp, fontWeight = FontWeight.Black)
                 Text("SALÁRIO CAIU! +${GameRpgMonth.cash(GameRpgMonth.Salary)}", color = Turquoise, fontWeight = FontWeight.Black)
                 Text("Saldo: ${GameRpgMonth.cash(state.balance)}", color = Ink, fontSize = 22.sp)
-                Text("Carreira: ${state.cleanWeeks}/4 semanas sem cobranças", color = Ink)
-                Text(if (state.fanOwned) "Casa: ventilador novo" else "Casa: ventilador antigo", color = Ink)
+                if (state.fanOwned) Text("Casa: ventilador novo", color = Ink)
                 if (state.balance < 0) Text("Dívida registrada. Nenhum bem foi tirado.", color = CoralStamp)
                 if (state.fanOwned) RpgAction("VENDER POR ${GameRpgMonth.cash(GameRpgMonth.FanResale)}", !writing) { change(current, current.copy(state = GameRpgMonth.sellFan(state))) }
                 else RpgAction("MELHORAR A CASA • ${GameRpgMonth.cash(GameRpgMonth.FanPrice)}", !writing && state.balance >= GameRpgMonth.FanPrice) {
@@ -121,7 +170,7 @@ internal fun RpgFeiraPreview(foreground: Boolean, onExit: () -> Unit) {
                 }
             }
         }
-        RpgAction("VOLTAR AO MENU", !writing, click = onExit)
+        TextButton(onClick = { if (dedicated) home = true else onExit() }, enabled = !writing) { Text("Menu", color = Paper) }
     }
 }
 
